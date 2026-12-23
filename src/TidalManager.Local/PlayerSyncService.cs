@@ -72,6 +72,10 @@ public sealed class PlayerSyncService(string? tagCachePath = null)
         // Prefer a copy that is already in Music when the same track exists twice.
         int InMusicFirst(TaggedTrack track) => IsWithin(music, track.Path) ? 0 : 1;
         var sourceByAlbum = sourceTracks.ToLookup(track => LocalCatalogMatcher.Normalize(track.Album));
+        // Files downloaded by this app carry their TIDAL ID ("… [12345].flac"): an exact match beats tags.
+        var sourceById = new Dictionary<string, TaggedTrack>(StringComparer.Ordinal);
+        foreach (var candidate in sourceTracks.OrderBy(candidate => candidate.Path, StringComparer.OrdinalIgnoreCase))
+            if (LibraryIndex.IdFromFileName(candidate.Path) is { } id) sourceById.TryAdd(id, candidate);
         var playerByAlbum = playerTracks.ToLookup(track => LocalCatalogMatcher.Normalize(track.Album));
         var playerIdentities = playerTracks.GroupBy(track => track.Identity)
             .ToDictionary(group => group.Key, group => group.OrderBy(InMusicFirst)
@@ -101,7 +105,7 @@ public sealed class PlayerSyncService(string? tagCachePath = null)
             var key = LocalCatalogMatcher.Normalize(track.Album);
             var onPlayer = playerByAlbum[key].Where(candidate => LocalCatalogMatcher.Matches(track, candidate.Tags))
                 .OrderBy(InMusicFirst).ThenBy(candidate => candidate.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
-            var inSource = FirstMatch(sourceByAlbum[key], track);
+            var inSource = sourceById.GetValueOrDefault(track.Id) ?? FirstMatch(sourceByAlbum[key], track);
             string? path = null;
             if (onPlayer is not null)
             {

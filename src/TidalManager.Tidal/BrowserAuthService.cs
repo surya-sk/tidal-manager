@@ -12,6 +12,33 @@ public sealed class BrowserAuthService(HttpClient httpClient, ISessionStore sess
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private TidalSession? _session;
 
+    // Everything a third-party TIDAL app may ask for that this client uses: browsing, search,
+    // editing favourites and playlists. Audio is never requested from TIDAL by this app.
+    public const string Scopes = "user.read collection.read collection.write playlists.read playlists.write search.read";
+
+    // Scopes granted to the current session, read from the access token. Sessions created by older
+    // versions only had read access to the collection.
+    public IReadOnlySet<string> GrantedScopes
+    {
+        get
+        {
+            if (_session is null) return new HashSet<string>();
+            try
+            {
+                var parts = _session.AccessToken.Split('.');
+                if (parts.Length < 2) return new HashSet<string>();
+                var payload = parts[1].Replace('-', '+').Replace('_', '/');
+                payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
+                using var json = JsonDocument.Parse(Convert.FromBase64String(payload));
+                return (Optional(json.RootElement, "scope") ?? "")
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+            }
+            catch (Exception ex) when (ex is FormatException or JsonException) { return new HashSet<string>(); }
+        }
+    }
+
+    public bool CanEdit => GrantedScopes.Contains("collection.write") && GrantedScopes.Contains("playlists.write");
+
     public async Task<bool> RestoreAsync(string clientId, CancellationToken cancellationToken = default)
     {
         _session = await sessionStore.LoadAsync(cancellationToken);
@@ -34,7 +61,7 @@ public sealed class BrowserAuthService(HttpClient httpClient, ISessionStore sess
         var query = new Dictionary<string, string>
         {
             ["response_type"] = "code", ["client_id"] = clientId.Trim(),
-            ["redirect_uri"] = redirectUri.ToString(), ["scope"] = "user.read collection.read",
+            ["redirect_uri"] = redirectUri.ToString(), ["scope"] = Scopes,
             ["code_challenge_method"] = "S256", ["code_challenge"] = challenge,
             ["state"] = state
         };

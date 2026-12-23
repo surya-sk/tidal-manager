@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace TidalManager.Tidal;
 
-public sealed class LibraryClient(HttpClient httpClient, BrowserAuthService auth)
+public sealed partial class LibraryClient(HttpClient httpClient, BrowserAuthService auth)
 {
     private static readonly Uri ApiBase = new("https://openapi.tidal.com/v2/");
     private const int TileArtworkSize = 320;
@@ -160,10 +160,24 @@ public sealed class LibraryClient(HttpClient httpClient, BrowserAuthService auth
             var title = Attribute(track, "title") ?? id;
             var artists = RelatedNames(track, "artists", "name", included);
             var album = Related(track, "albums", included).FirstOrDefault();
+            var hasAlbum = album.ValueKind == JsonValueKind.Object;
+            var position = RelationshipMeta(track, "albums");
             byId[id] = new(id, title, artists.FirstOrDefault() ?? "Unknown artist",
-                album.ValueKind == JsonValueKind.Object ? Attribute(album, "title") ?? "Unknown album" : "Unknown album",
+                hasAlbum ? Attribute(album, "title") ?? "Unknown album" : "Unknown album",
                 Attribute(track, "version"), artists,
-                album.ValueKind == JsonValueKind.Object ? Artwork(album, included, PlayerArtworkSize) : null);
+                hasAlbum ? Artwork(album, included, PlayerArtworkSize) : null)
+            {
+                Duration = IsoDuration(Attribute(track, "duration")),
+                AlbumId = RelationshipIds(track, "albums").FirstOrDefault(),
+                ArtistIds = RelationshipIds(track, "artists"),
+                TrackNumber = MetaNumber(position, "trackNumber") ?? 0,
+                VolumeNumber = MetaNumber(position, "volumeNumber") ?? 1,
+                Explicit = Bool(track, "explicit"),
+                MediaTags = Strings(track, "mediaTags"),
+                Isrc = Attribute(track, "isrc"),
+                LargeArtwork = hasAlbum ? Artwork(album, included, LargeArtworkSize) : null,
+                IsAvailable = Attribute(track, "availability") is not { } availability || availability.Contains("STREAM")
+            };
         }
         return ids.Select(id => byId.GetValueOrDefault(id) ??
             new TidalTrack(id, "Unavailable track", "Not available in catalog", "TIDAL ID " + id, IsAvailable: false))
@@ -171,9 +185,10 @@ public sealed class LibraryClient(HttpClient httpClient, BrowserAuthService auth
     }
 
     // Picks the smallest image at least `size` wide, or the largest available.
-    private static Uri? Artwork(JsonElement resource, Dictionary<(string Type, string Id), JsonElement> included, int size)
+    private static Uri? Artwork(JsonElement resource, Dictionary<(string Type, string Id), JsonElement> included, int size,
+        string relationship = "coverArt")
     {
-        foreach (var artwork in Related(resource, "coverArt", included))
+        foreach (var artwork in Related(resource, relationship, included))
         {
             if (!artwork.TryGetProperty("attributes", out var attributes) ||
                 !attributes.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array)
@@ -208,11 +223,40 @@ public sealed class LibraryClient(HttpClient httpClient, BrowserAuthService auth
     {
         if (uri.Scheme != "https" || uri.Host != ApiBase.Host || !uri.AbsolutePath.StartsWith("/v2/", StringComparison.Ordinal))
             throw new InvalidDataException("TIDAL returned a pagination link outside its API.");
-        var token = await auth.GetAccessTokenAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Headers.Accept.ParseAdd("application/vnd.api+json");
-        return await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        return await SendThrottledAsync(async () =>
+        {
+            var token = await auth.GetAccessTokenAsync(ct);
+            var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Headers.Accept.ParseAdd("application/vnd.api+json");
+            return request;
+        }, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    // TIDAL rate-limits third-party apps per user. Requests run a few at a time, and a 429 waits for
+    // Retry-After (or backs off) before trying again.
+    private readonly SemaphoreSlim _requestGate = new(4, 4);
+
+    private async Task<HttpResponseMessage> SendThrottledAsync(Func<Task<HttpRequestMessage>> create,
+        HttpCompletionOption completion, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            HttpResponseMessage response;
+            await _requestGate.WaitAsync(ct);
+            try
+            {
+                using var request = await create();
+                response = await httpClient.SendAsync(request, completion, ct);
+            }
+            finally { _requestGate.Release(); }
+            if (response.StatusCode != System.Net.HttpStatusCode.TooManyRequests || attempt >= 4) return response;
+            var wait = response.Headers.RetryAfter?.Delta ??
+                       (response.Headers.RetryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : (TimeSpan?)null) ??
+                       TimeSpan.FromMilliseconds(800 * Math.Pow(2, attempt));
+            response.Dispose();
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Clamp(wait.TotalMilliseconds, 250, 15000)), ct);
+        }
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)

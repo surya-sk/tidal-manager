@@ -24,6 +24,13 @@ try
         Check(process.ExitCode == 0, "test FLAC generated");
     }
     Tag(flac, "A/B: C", "An Album", ["An Artist"], "An Artist", 3);
+    var song = MusicLibrary.Scan(source.FullName, CancellationToken.None).Single();
+    Check(song.Path == flac && song.Title == "A/B: C" && song.Album == "An Album" &&
+        song.Artist == "An Artist" && song.Track == 3, "library reads nested FLAC metadata");
+    var match = new PlaylistTrackReference("1", "A/B: C", "An Artist", "An Album");
+    var resolved = MusicLibrary.Resolve(source.FullName, [match, match with { Album = "Other" }, match], CancellationToken.None);
+    Check(resolved[0]?.Path == flac && resolved[1] is null && resolved[2]?.Path == flac,
+        "playback matches preserve playlist order, missing songs and duplicates");
     var png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
     var cover = Path.Combine(albumFolder.FullName, "cover.png");

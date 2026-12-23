@@ -4,13 +4,15 @@ using System.Text;
 
 namespace TidalManager.Queue;
 
+// OutputFolder is the permanent listening library. ConfigFolder, when set, is tiddl's own folder
+// (TIDDL_PATH: its sign-in and config.toml) so the app's tiddl settings don't touch the user's.
 public sealed record ExternalDownloadOptions(string ToolPath, string OutputFolder, string? PlayerFolder = null,
-    bool DeleteAfterSync = false);
+    bool DeleteAfterSync = false, string Quality = "high", string? ConfigFolder = null);
 
 public sealed class DownloadBackendNotConfiguredException(string message) : Exception(message);
 
 // Runs a separately installed tiddl. This project never handles audio bytes.
-public sealed class ExternalCliDownloadService
+public sealed partial class ExternalCliDownloadService
 {
     public static string TrackUrl(string trackId) =>
         $"https://tidal.com/browse/track/{Uri.EscapeDataString(trackId)}";
@@ -43,8 +45,7 @@ public sealed class ExternalCliDownloadService
         };
         // tiddl is Python: with redirected output it would otherwise encode with the ANSI code page
         // and crash on track names outside it.
-        startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
-        startInfo.Environment["PYTHONUTF8"] = "1";
+        PrepareEnvironment(startInfo, options);
         // The folder must be passed explicitly; tiddl ignores the working directory.
         foreach (var argument in new[] { "download", "--path", outputFolder, "--scan-path", outputFolder, "url" })
             startInfo.ArgumentList.Add(argument);
@@ -101,7 +102,7 @@ public sealed class ExternalCliDownloadService
             !name.EndsWith(".com", StringComparison.OrdinalIgnoreCase)
             ? new[] { ".exe", ".com" } : new[] { "" };
         foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "")
-                     .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                     .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries).Concat(PythonScriptFolders()))
         {
             foreach (var extension in extensions)
             {
@@ -127,8 +128,11 @@ public sealed class ExternalCliDownloadService
             if (string.IsNullOrWhiteSpace(line)) continue;
             line = line.Trim();
             if (line.Length > 300) line = line[..300] + "…";
-            tail.Enqueue(line);
-            if (tail.Count > 8) tail.Dequeue();
+            lock (tail)
+            {
+                tail.Enqueue(line);
+                if (tail.Count > 8) tail.Dequeue();
+            }
             output?.Report(line);
         }
     }

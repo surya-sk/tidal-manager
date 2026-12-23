@@ -13,54 +13,85 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Frame x:Name="ContentFrame">
-            <Frame.ContentTransitions>
-                <TransitionCollection>
-                    <NavigationThemeTransition>
-                        <NavigationThemeTransition.DefaultNavigationTransitionInfo>
-                            <EntranceNavigationTransitionInfo />
-                        </NavigationThemeTransition.DefaultNavigationTransitionInfo>
-                    </NavigationThemeTransition>
-                </TransitionCollection>
-            </Frame.ContentTransitions>
-        </Frame>
+        <!-- Music views are built in code and placed here. -->
+        <Grid x:Name="Stage" />
 
-        <!-- Lets the window be dragged by its top edge; page headers start below it. -->
-        <Grid x:Name="DragRegion" Height="32" VerticalAlignment="Top" Background="Transparent" />
-
-        <!-- Bottom app bar: progress, status, and the one sync button. -->
-        <Grid Grid.Row="1" Background="{StaticResource MetroAppBarBrush}">
+        <!-- The device (player sync) section: the original sync hub and its bar. -->
+        <Grid x:Name="DeviceView" Visibility="Collapsed">
             <Grid.RowDefinitions>
-                <RowDefinition Height="4" />
+                <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid x:Name="ProgressTrack" Background="{ThemeResource ControlFillColorSecondaryBrush}" SizeChanged="ProgressTrack_SizeChanged">
-                <Rectangle x:Name="ProgressFill" Fill="{StaticResource MetroAccentBrush}" HorizontalAlignment="Left" Width="0" />
-            </Grid>
-            <Grid Grid.Row="1" Padding="120,0,24,0" ColumnSpacing="24">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center" Spacing="2">
-                    <TextBlock x:Name="StatusText" Style="{StaticResource MetroBodyStyle}" FontSize="20" FontWeight="Light"
-                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="DetailText" Style="{StaticResource MetroBodyStyle}" FontSize="13"
-                               Foreground="{StaticResource MetroDimTextBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-                <Button x:Name="SyncButton" Grid.Column="1" Style="{StaticResource MetroAppBarButtonStyle}"
-                        Content="sync" Tag="&#xE895;" Click="Sync_Click" AutomationProperties.Name="Sync" />
+            <Frame x:Name="ContentFrame" Margin="0,72,0,0">
+                <Frame.ContentTransitions>
+                    <TransitionCollection>
+                        <NavigationThemeTransition>
+                            <NavigationThemeTransition.DefaultNavigationTransitionInfo>
+                                <EntranceNavigationTransitionInfo />
+                            </NavigationThemeTransition.DefaultNavigationTransitionInfo>
+                        </NavigationThemeTransition>
+                    </TransitionCollection>
+                </Frame.ContentTransitions>
+            </Frame>
+            <Grid x:Name="SyncBar" Grid.Row="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="2" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid x:Name="ProgressTrack" Background="{ThemeResource ControlFillColorSecondaryBrush}" SizeChanged="ProgressTrack_SizeChanged">
+                    <Rectangle x:Name="ProgressFill" Fill="{ThemeResource AccentFillColorDefaultBrush}" HorizontalAlignment="Left" Width="0" />
+                </Grid>
+                <Grid Grid.Row="1" Padding="44,4,36,4" ColumnSpacing="24">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                        <TextBlock x:Name="StatusText" Style="{StaticResource MetroBodyStyle}" FontSize="20" FontWeight="Light"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="DetailText" Style="{StaticResource MetroBodyStyle}" FontSize="13"
+                                   Foreground="{StaticResource MetroDimTextBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button x:Name="SyncButton" Grid.Column="1" Style="{StaticResource MetroAppBarButtonStyle}"
+                            Content="sync" Tag="&#xE895;" Click="Sync_Click" AutomationProperties.Name="Sync" />
+                </Grid>
             </Grid>
         </Grid>
 
-        <!-- Settings slide in from the right edge, light themed, like the 8.1 settings flyout. -->
+        <!-- Brand, sections and tools, over every view. -->
+        <Grid x:Name="TopBar" VerticalAlignment="Top" Margin="44,30,44,0" ColumnSpacing="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel x:Name="Brand" Orientation="Horizontal" Spacing="13" VerticalAlignment="Center" />
+            <StackPanel x:Name="Tools" Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" />
+        </Grid>
+
+        <!-- The mini player stays at the bottom of every view. -->
+        <Grid x:Name="MiniPlayer" Grid.Row="1" />
+
+        <!-- Full-screen now playing. -->
+        <Grid x:Name="NowPlayingLayer" Grid.RowSpan="2" Visibility="Collapsed" />
+
+        <Border x:Name="ToastBorder" Grid.RowSpan="2" Style="{StaticResource Surface}" Padding="18,11,18,12"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,112" Visibility="Collapsed"
+                BorderThickness="0,0,0,2" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}">
+            <TextBlock x:Name="ToastText" FontSize="15" TextWrapping="Wrap" MaxWidth="640" Style="{StaticResource MainText}" />
+        </Border>
+
+        <!-- Lets the window be dragged by its top edge. -->
+        <Grid x:Name="DragRegion" Grid.RowSpan="2" Height="32" VerticalAlignment="Top" Background="Transparent" />
+
+        <!-- Settings slide in from the right edge. -->
         <Popup x:Name="SettingsPopup" IsLightDismissEnabled="True" Closed="SettingsPopup_Closed">
             <Popup.ChildTransitions>
                 <TransitionCollection>
                     <PaneThemeTransition Edge="Right" />
                 </TransitionCollection>
             </Popup.ChildTransitions>
-            <views:SettingsPane x:Name="Settings" Width="346" BackRequested="Settings_BackRequested" />
+            <views:SettingsPane x:Name="Settings" Width="380" BackRequested="Settings_BackRequested" />
         </Popup>
     </Grid>
 </Window>

@@ -2,13 +2,22 @@ using System.Text;
 
 namespace TidalManager.Local;
 
-internal sealed record FlacTags(LocalTrackTags? Tags, uint Track, uint Disc, bool HasPicture);
+internal sealed record FlacTags(LocalTrackTags? Tags, uint Track, uint Disc, bool HasPicture)
+{
+    public TimeSpan Duration { get; init; }
+    public string? Lyrics { get; init; }
+    public string? Isrc { get; init; }
+    public string? Date { get; init; }
+    public int SampleRate { get; init; }
+    public int BitsPerSample { get; init; }
+}
 
 // Reads only the Vorbis comments of a FLAC file and seeks past everything else.
 // TagLib loads every embedded picture, which over a player's USB connection makes a scan of a
 // large library take minutes; this reads a few kilobytes per file.
 internal static class FlacTagReader
 {
+    private const int StreamInfo = 0;
     private const int VorbisComment = 4;
     private const int Picture = 6;
     private const int MaxCommentBlock = 1 << 20;
@@ -32,6 +41,8 @@ internal static class FlacTagReader
         var comments = new List<(string Key, string Value)>();
         var hasPicture = false;
         var last = false;
+        var duration = TimeSpan.Zero;
+        int sampleRate = 0, bits = 0;
         while (!last)
         {
             if (stream.Read(header[..4]) != 4) return null;
@@ -39,7 +50,18 @@ internal static class FlacTagReader
             var type = header[0] & 0x7F;
             var length = (header[1] << 16) | (header[2] << 8) | header[3];
             if (type == Picture) hasPicture = true;
-            if (type == VorbisComment && length <= MaxCommentBlock)
+            if (type == StreamInfo && length >= 18)
+            {
+                var info = new byte[length];
+                stream.ReadExactly(info);
+                // Bytes 10-17: 20-bit sample rate, 3-bit channels, 5-bit bits per sample, 36-bit sample count.
+                sampleRate = (info[10] << 12) | (info[11] << 4) | (info[12] >> 4);
+                bits = (((info[12] & 1) << 4) | (info[13] >> 4)) + 1;
+                var samples = ((long)(info[13] & 0x0F) << 32) | ((long)info[14] << 24) | ((long)info[15] << 16) |
+                              ((long)info[16] << 8) | info[17];
+                if (sampleRate > 0) duration = TimeSpan.FromSeconds((double)samples / sampleRate);
+            }
+            else if (type == VorbisComment && length <= MaxCommentBlock)
             {
                 var block = new byte[length];
                 stream.ReadExactly(block);
@@ -64,7 +86,11 @@ internal static class FlacTagReader
                 performers.Concat(albumArtist is null ? [] : [albumArtist])
                     .SelectMany(value => value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     .ToArray());
-        return new(tags, Number(First("TRACKNUMBER")), Number(First("DISCNUMBER")), hasPicture);
+        return new(tags, Number(First("TRACKNUMBER")), Number(First("DISCNUMBER")), hasPicture)
+        {
+            Duration = duration, SampleRate = sampleRate, BitsPerSample = bits,
+            Lyrics = First("LYRICS", "UNSYNCEDLYRICS"), Isrc = First("ISRC"), Date = First("DATE", "YEAR")
+        };
     }
 
     private static bool ParseComments(byte[] block, List<(string Key, string Value)> comments)

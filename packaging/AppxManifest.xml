@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+ IgnorableNamespaces="uap rescap desktop6">
+  <Identity Name="SuryaSK.TidalManager" Publisher="CN=surya-sk" ProcessorArchitecture="x64" Version="1.0.0.0" />
+  <Properties>
+    <DisplayName>Tidal Manager</DisplayName>
+    <PublisherDisplayName>surya-sk</PublisherDisplayName>
+    <Logo>Assets\Logo50.png</Logo>
+    <!-- Settings, sign-ins and the library index stay in %LOCALAPPDATA%\TidalManager, shared with unpackaged runs. -->
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+  </Properties>
+  <Resources><Resource Language="en-US" /></Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Applications>
+    <Application Id="App" Executable="TidalManager.App.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Tidal Manager" Description="Play, download and sync your TIDAL music" BackgroundColor="transparent"
+        Square150x150Logo="Assets\Logo150.png" Square44x44Logo="Assets\Logo44.png" />
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+</Package>

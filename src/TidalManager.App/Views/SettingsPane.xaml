@@ -25,7 +25,7 @@
         <ScrollViewer Grid.Row="1">
             <StackPanel Padding="40,8,40,40" Spacing="12">
                 <TextBlock Text="account" Style="{StaticResource MetroSubheaderStyle}" />
-                <TextBlock x:Name="AccountText" Style="{StaticResource MetroBodyStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="AccountText" Style="{StaticResource MetroBodyStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 <TextBox x:Name="ClientIdBox" Header="TIDAL client ID" PlaceholderText="from developer.tidal.com" />
                 <TextBox x:Name="RedirectBox" Header="Redirect URI" Text="http://127.0.0.1:8888/callback/" />
                 <Button x:Name="SignInButton" Content="sign in" Click="SignIn_Click" HorizontalAlignment="Left" />
@@ -36,11 +36,21 @@
 
                 <TextBlock Text="downloads" Style="{StaticResource MetroSubheaderStyle}" />
                 <TextBlock Style="{StaticResource MetroBodyStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           Text="Tracks are downloaded by a separately installed tiddl command. Its sign-in is separate from this app." />
+                           Text="Songs are downloaded by tiddl into your library, then played from there. tiddl signs in to TIDAL separately, and only downloads what your subscription can stream." />
+                <TextBlock x:Name="TiddlAccountText" Style="{StaticResource MetroBodyStyle}" TextWrapping="Wrap" />
+                <Button x:Name="TiddlSignInButton" Content="sign in to tiddl" Click="TiddlSignIn_Click" HorizontalAlignment="Left" />
+                <ComboBox x:Name="QualityBox" Header="Download quality" MinWidth="240">
+                    <ComboBoxItem Content="low (AAC 96 kbps)" Tag="low" />
+                    <ComboBoxItem Content="normal (AAC 320 kbps)" Tag="normal" />
+                    <ComboBoxItem Content="high (FLAC 16-bit 44.1 kHz)" Tag="high" />
+                    <ComboBoxItem Content="max (FLAC up to 24-bit 192 kHz)" Tag="max" />
+                </ComboBox>
                 <TextBox x:Name="ToolBox" Header="tiddl command" PlaceholderText="tiddl" TextChanged="ToolBox_TextChanged" />
                 <TextBlock x:Name="TiddlStatus" Style="{StaticResource MetroBodyStyle}" FontSize="13"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBox x:Name="OutputBox" Header="Download folder" />
+                <TextBox x:Name="OutputBox" Header="Library folder" />
+                <TextBlock Style="{StaticResource MetroBodyStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13"
+                           Text="Your permanent listening library. Syncing to a player copies from it and never removes anything from it." />
                 <Button Content="browse" Click="BrowseOutput_Click" HorizontalAlignment="Left" />
 
                 <TextBlock Text="player" Style="{StaticResource MetroSubheaderStyle}" />
@@ -48,10 +58,6 @@
                            Text="Music goes to Music\Artist\Album with a cover.jpg, playlists to Playlists." />
                 <TextBox x:Name="PlayerBox" Header="Player or SD card" PlaceholderText="D:\" />
                 <Button Content="browse" Click="BrowsePlayer_Click" HorizontalAlignment="Left" />
-                <CheckBox x:Name="DeleteBox" Margin="0,8,0,0"
-                          Content="Delete downloads once they're verified on the player" />
-                <TextBlock Style="{StaticResource MetroBodyStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13"
-                           Text="Only files this app copied, and checked byte for byte, are deleted from the download folder." />
             </StackPanel>
         </ScrollViewer>
     </Grid>

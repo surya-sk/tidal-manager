@@ -17,6 +17,146 @@
             <FontFamily x:Key="MetroFont">Segoe UI</FontFamily>
             <FontFamily x:Key="MetroGlyphFont">Segoe MDL2 Assets</FontFamily>
 
+            <!-- Music client: text tones follow the Windows theme; the accent is the Windows accent. -->
+            <Style x:Key="MainText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
+            </Style>
+            <Style x:Key="QuietText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </Style>
+            <Style x:Key="FaintText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}"/>
+            </Style>
+            <Style x:Key="AccentText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+            </Style>
+            <Style x:Key="AccentGlyph" TargetType="FontIcon">
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+            </Style>
+            <Style x:Key="RoundButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="BorderBrush" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
+                <Setter Property="Background" Value="Transparent"/>
+            </Style>
+            <Style x:Key="RoundAccentButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="BorderBrush" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                <Setter Property="Background" Value="Transparent"/>
+            </Style>
+            <Style x:Key="FlatButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="CornerRadius" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+            </Style>
+            <Style x:Key="Placeholder" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}"/>
+            </Style>
+            <Style x:Key="Surface" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/>
+            </Style>
+            <Style x:Key="AccentBar" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/>
+            </Style>
+            <Style x:Key="TrackBar" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+            </Style>
+            <!-- Keeps text readable over full-bleed artwork, as in Jellyfin Metro's detail pages. -->
+            <Style x:Key="ReadingShade" TargetType="Border">
+                <Setter Property="Background">
+                    <Setter.Value>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.25">
+                            <GradientStop Color="{ThemeResource SolidBackgroundFillColorBase}" Offset="0"/>
+                            <GradientStop Color="{ThemeResource SolidBackgroundFillColorBase}" Offset="0.5"/>
+                            <GradientStop Color="Transparent" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="Opacity" Value="0.86"/>
+            </Style>
+            <Style x:Key="FloorShade" TargetType="Border">
+                <Setter Property="Background">
+                    <Setter.Value>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="Transparent" Offset="0"/>
+                            <GradientStop Color="{ThemeResource SolidBackgroundFillColorBase}" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- A square artwork tile in a virtualised grid. -->
+            <DataTemplate x:Key="TileTemplate">
+                <StackPanel Width="{Binding Size}">
+                    <Grid Height="{Binding Size}" Style="{StaticResource Placeholder}">
+                        <FontIcon Glyph="{Binding Glyph}" FontSize="40" Opacity="0.45"/>
+                        <Image Source="{Binding Picture}" Stretch="UniformToFill"/>
+                    </Grid>
+                    <TextBlock Text="{Binding Title}" FontSize="17" Margin="0,7,0,0" TextTrimming="CharacterEllipsis" Style="{StaticResource MainText}"/>
+                    <TextBlock Text="{Binding Caption}" FontSize="13" TextTrimming="CharacterEllipsis" Style="{StaticResource QuietText}"/>
+                </StackPanel>
+            </DataTemplate>
+            <!-- A name in a big Metro list: artists, letters. -->
+            <DataTemplate x:Key="NameTemplate">
+                <StackPanel Padding="0,4,0,8" Width="{Binding Size}">
+                    <TextBlock Text="{Binding Title}" FontSize="30" FontFamily="Segoe UI Light" TextTrimming="CharacterEllipsis" Style="{StaticResource MainText}"/>
+                    <TextBlock Text="{Binding Caption}" FontSize="13" TextTrimming="CharacterEllipsis" Style="{StaticResource QuietText}"/>
+                </StackPanel>
+            </DataTemplate>
+
+            <!-- One download. -->
+            <DataTemplate x:Key="JobTemplate">
+                <Grid Height="64" ColumnSpacing="14" Background="Transparent">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="48"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="40"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="48" Height="48" Style="{StaticResource Placeholder}">
+                        <Image Source="{Binding Picture}" Stretch="UniformToFill"/>
+                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="{Binding Title}" FontSize="17" TextTrimming="CharacterEllipsis" Style="{StaticResource MainText}"/>
+                        <TextBlock Text="{Binding Detail}" FontSize="13" TextTrimming="CharacterEllipsis" Style="{StaticResource QuietText}"/>
+                        <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding Indeterminate}" Visibility="{Binding Active}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{Binding State}" FontSize="13" VerticalAlignment="Center" Style="{StaticResource AccentText}"/>
+                    <Button x:Name="Action" Grid.Column="3" Width="34" Height="34" Padding="0" CornerRadius="17" Style="{StaticResource FlatButton}"
+                            AutomationProperties.Name="{Binding ActionName}" ToolTipService.ToolTip="{Binding ActionName}">
+                        <FontIcon Glyph="{Binding ActionGlyph}" FontSize="14"/>
+                    </Button>
+                </Grid>
+            </DataTemplate>
+
+            <!-- One song in a list. Rows are virtualised, so long libraries stay fast. -->
+            <DataTemplate x:Key="SongRowTemplate">
+                <Grid Height="52" ColumnSpacing="16" Background="Transparent">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="34"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="22"/>
+                        <ColumnDefinition Width="40"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Number}" Style="{StaticResource FaintText}" FontSize="15" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Opacity="{Binding RowOpacity}">
+                        <Grid>
+                            <TextBlock Text="{Binding Title}" FontSize="17" TextTrimming="CharacterEllipsis" Style="{StaticResource MainText}" Visibility="{Binding NotCurrent}"/>
+                            <TextBlock Text="{Binding Title}" FontSize="17" TextTrimming="CharacterEllipsis" Style="{StaticResource AccentText}" Visibility="{Binding IsCurrent}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding Subtitle}" FontSize="13" TextTrimming="CharacterEllipsis" Style="{StaticResource QuietText}"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{Binding Duration}" Style="{StaticResource QuietText}" FontSize="14" VerticalAlignment="Center"/>
+                    <Grid Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <FontIcon Glyph="{Binding Glyph}" FontSize="14" Style="{StaticResource AccentGlyph}" Visibility="{Binding GlyphVisible}"/>
+                        <ProgressRing Width="16" Height="16" IsIndeterminate="{Binding Indeterminate}" Value="{Binding Percent}" Visibility="{Binding Busy}"/>
+                    </Grid>
+                    <Button x:Name="More" Grid.Column="4" Width="34" Height="34" Padding="0" CornerRadius="17" Style="{StaticResource FlatButton}"
+                            AutomationProperties.Name="More options">
+                        <FontIcon Glyph="&#xE712;" FontSize="14"/>
+                    </Button>
+                </Grid>
+            </DataTemplate>
             <!-- Typography -->
             <Style x:Key="MetroPageHeaderStyle" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource MetroFont}" />

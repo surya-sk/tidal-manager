@@ -1,10 +1,16 @@
 # Tidal Manager
 
-A Windows 11 app for putting TIDAL playlists and albums on a Rockbox player. It follows the Windows light/dark setting, uses the system accent color and Mica, and has its own app icon. It shows your saved TIDAL playlists and lets you search for albums. A single **sync** button downloads what's missing with a separately installed `tiddl`, copies the FLACs to the player with album art, and writes one M3U8 per playlist. The app does not stream, decrypt or encode audio itself, and it has no cloud sync or sharing.
+A Windows 11 music client with a native WinUI library, local FLAC playback, a native playback queue and Rockbox sync.
 
 ## Using it
 
-The app opens on one hub page that scrolls sideways:
+- **playlists** shows saved playlists after you connect your account in settings. Open a playlist to see tracks and select it for sync.
+- **albums** searches TIDAL for albums. Open a result to browse tracks or add it to sync.
+- **songs** scans the configured download folder or connected player. Filter by title, artist or album and click a song to play the filtered list.
+- **now playing** shows the local queue, artwork and shuffle. In playlists or albums, select **download & play** to fetch a missing track with tiddl before playback. This saves the file in the download folder and requires no connected player. Leaving the view cancels a pending download. Direct subscription streaming is unavailable.
+- **sync** opens the original device manager. Downloading requires a separately installed tiddl.
+
+The sync hub scrolls sideways.
 
 - **playlists** shows your saved TIDAL playlists and mixes as cover tiles. Tap a tile to put it on the player. Selected tiles get an accent border and a check in the corner. Tap again to remove it.
 - **albums** shows the albums you've chosen. Use the **find albums** tile or the search box to search TIDAL, then tap results to add them.

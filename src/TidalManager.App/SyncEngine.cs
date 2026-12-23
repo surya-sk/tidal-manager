@@ -9,14 +9,12 @@ internal sealed record SyncUpdate(double Fraction, string Message);
 // playlists and album art.
 internal sealed class SyncEngine
 {
-    private const int DownloadBatchSize = 10;
-    private readonly ExternalCliDownloadService _downloader = new();
     private readonly PlayerSyncService _player = new(Path.Combine(App.DataDirectory, "tag-cache.json"));
 
-    public async Task<string> RunAsync(IProgress<SyncUpdate> progress, CancellationToken ct)
+    public async Task<string> RunAsync(IReadOnlyList<SyncItem> selection, IProgress<SyncUpdate> progress, CancellationToken ct)
     {
         var settings = App.DownloadSettings.Load();
-        var items = App.SyncSet.Items.ToArray();
+        var items = selection.ToArray();
         if (items.Length == 0) throw new InvalidOperationException("Pick some playlists or albums to sync first.");
         if (string.IsNullOrWhiteSpace(settings.PlayerFolder))
             throw new InvalidOperationException("Choose your player's folder in settings.");
@@ -48,26 +46,32 @@ internal sealed class SyncEngine
             progress.Report(new(0.10 + 0.05 * step.Done / Math.Max(1, step.Total), step.Message)));
         var plan = await Task.Run(() => _player.Preview(settings.OutputFolder, settings.PlayerFolder, collections, scan, ct), ct);
 
-        // 15–70%: download only the missing tracks.
+        // 15–70%: download only the missing tracks, into the listening library, through the same queue the
+        // player uses (so nothing is fetched twice and the files are there to play afterwards).
         var missing = plan.MissingTracks;
         var downloadErrors = new List<string>();
-        for (var start = 0; start < missing.Count; start += DownloadBatchSize)
+        if (missing.Count > 0)
         {
-            ct.ThrowIfCancellationRequested();
-            var batch = missing.Skip(start).Take(DownloadBatchSize).ToArray();
-            var fraction = 0.15 + 0.55 * start / missing.Count;
-            var label = $"Downloading {start + 1}–{start + batch.Length} of {missing.Count}";
-            progress.Report(new(fraction, label));
-            var output = new Progress<string>(line => progress.Report(new(fraction, $"{label} · {line}")));
+            App.Downloads.Enqueue(missing.Select(track => new DownloadRequest(track.Id, track.Title, track.Artist, track.Album,
+                track.Version, track.Artists, track.AlbumArtwork)).ToArray());
+            var waits = missing.Select(track => App.Downloads.WaitAsync(track.Id, ct)).ToList();
+            var done = 0;
             try
             {
-                await _downloader.DownloadAsync(settings,
-                    batch.Select(track => ExternalCliDownloadService.TrackUrl(track.Id)).ToArray(), output, ct);
+                while (waits.Count > 0)
+                {
+                    progress.Report(new(0.15 + 0.55 * done / missing.Count, $"Downloading {done + 1} of {missing.Count}"));
+                    var finished = await Task.WhenAny(waits);
+                    waits.Remove(finished);
+                    done++;
+                    var job = await finished;
+                    if (job.State != DownloadState.Completed && job.Error is { } error) downloadErrors.Add(error);
+                }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException)
             {
-                if (ex is DownloadBackendNotConfiguredException or FileNotFoundException) throw;
-                downloadErrors.Add(ex.Message);
+                foreach (var track in missing) App.Downloads.Cancel(track.Id);
+                throw;
             }
         }
 
@@ -82,7 +86,7 @@ internal sealed class SyncEngine
         var steps = new Progress<SyncStep>(step =>
             progress.Report(new(0.72 + 0.28 * step.Done / Math.Max(1, step.Total), step.Message)));
         var result = await Task.Run(() => _player.SyncAsync(plan, DownloadArtworkAsync, steps, ct,
-            settings.DeleteAfterSync, settings.OutputFolder, RockboxArtwork.ToBaselineJpegAsync), ct);
+            deleteSourceAfterVerifiedTransfer: false, settings.OutputFolder, RockboxArtwork.ToBaselineJpegAsync), ct);
 
         var playlists = items.Count(item => item.Kind == SyncKind.Playlist);
         var albums = items.Length - playlists;
