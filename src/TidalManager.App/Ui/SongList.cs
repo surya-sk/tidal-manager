@@ -30,7 +30,8 @@ public sealed class SongRow : INotifyPropertyChanged
     public string Title => Song.DisplayTitle + (Song.Explicit ? "  🅴" : "");
     public string Subtitle { get; init; } = "";
     public string Duration => Song.Seconds > 0 ? Metro.Time(Song.Duration) : "";
-    public double RowOpacity => Song.Unavailable ? 0.4 : 1;
+    // Not downloaded: greyed, because only the library plays.
+    public double RowOpacity => Song.Unavailable ? 0.3 : _local || Busy_ ? 1 : 0.42;
     public Visibility IsCurrent => _current ? Visibility.Visible : Visibility.Collapsed;
     public Visibility NotCurrent => _current ? Visibility.Collapsed : Visibility.Visible;
 
@@ -39,9 +40,9 @@ public sealed class SongRow : INotifyPropertyChanged
     public bool Indeterminate => _job?.State != DownloadState.Downloading || _job.Bytes == 0;
     public double Percent => (_job?.EstimatedFraction(App.DownloadSettings.Load().Quality) ?? 0) * 100;
     public Visibility GlyphVisible => Busy_ || Glyph.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-    // ✓ in the library, ! failed, nothing for not downloaded.
+    // Playing, or ! failed; brightness already shows what is downloaded.
     public string Glyph => _current && App.Player.State == PlayerState.Playing ? "" :
-        _local ? "" : _job?.State == DownloadState.Failed ? "" : "";
+        _local ? "" : _job?.State == DownloadState.Failed ? "" : "";
 
     public void Refresh(DownloadJob? job = null)
     {
@@ -82,6 +83,8 @@ internal sealed class SongList : ListView
         _context = () => _rows.Select(row => row.Song).ToArray();
         ItemsSource = _rows;
         ItemTemplate = (DataTemplate)Application.Current.Resources["SongRowTemplate"];
+        ItemContainerStyle = (Style)Application.Current.Resources["SongRowContainer"];
+        Padding = new Thickness(0);
         SelectionMode = ListViewSelectionMode.None;
         IsItemClickEnabled = true;
         ItemClick += (_, args) => Play((SongRow)args.ClickedItem);
@@ -111,6 +114,57 @@ internal sealed class SongList : ListView
     }
 
     public IReadOnlyList<Song> Songs => _context();
+
+    public bool Selecting { get; private set; }
+
+    // Select mode: tick any number of songs, then download or delete them all at once (one confirmation).
+    public void BeginSelection()
+    {
+        if (Selecting) return;
+        Selecting = true;
+        SelectionMode = ListViewSelectionMode.Multiple;
+        IsItemClickEnabled = false;
+        var download = Metro.Action("download", () =>
+            _ = App.DownloadAsync(SelectedSongs().Select(song => song.ToDownload()).OfType<DownloadRequest>()), false, "");
+        var delete = Metro.Action("delete", () =>
+        {
+            var tracks = SelectedSongs().Select(Player.LocalFile).OfType<string>().Select(App.Index.FindByPath)
+                .OfType<TidalManager.Local.LibraryTrack>().DistinctBy(track => track.Path).ToArray();
+            if (tracks.Length == 0) { Shell.Toast("None of the selected songs are downloaded."); return; }
+            _ = Delete(tracks);
+        }, false, "");
+        var all = Metro.Action("select all", () => { if (SelectedItems.Count == _rows.Count) DeselectRange(new(0, (uint)_rows.Count)); else SelectAll(); });
+        var done = Metro.Action("done", EndSelection, true);
+        var count = Metro.Text("", 16, Tone.Accent);
+        count.VerticalAlignment = VerticalAlignment.Center;
+        void Update()
+        {
+            var n = SelectedItems.Count;
+            count.Text = n == 0 ? "tick songs to select them" : Metro.Count(n, "song") + " selected";
+            download.IsEnabled = delete.IsEnabled = n > 0;
+        }
+        SelectionChanged += (_, _) => Update();
+        var bar = Metro.Row(8, done, all, download, delete, count);
+        bar.Margin = new Thickness(0, 0, 0, 10);
+        Header = bar;
+        Update();
+
+        async Task Delete(IReadOnlyList<TidalManager.Local.LibraryTrack> tracks)
+        {
+            if (await LibraryActions.DeleteAsync(tracks, Metro.Count(tracks.Count, "song"))) EndSelection();
+        }
+    }
+
+    public void EndSelection()
+    {
+        if (!Selecting) return;
+        Selecting = false;
+        SelectionMode = ListViewSelectionMode.None;
+        IsItemClickEnabled = true;
+        Header = null;
+    }
+
+    private IReadOnlyList<Song> SelectedSongs() => SelectedItems.OfType<SongRow>().Select(row => row.Song).ToArray();
 
     public ObservableCollection<SongRow> Rows => _rows;
 
@@ -143,16 +197,18 @@ internal sealed class SongList : ListView
     // The actions every song offers, wherever it's listed.
     public static MenuFlyout SongMenu(Song song, Action? play = null)
     {
+        // Only downloaded songs play; the rest offer "download".
+        var playable = !song.Unavailable && Player.IsDownloaded(song);
         var menu = Metro.Menu(
-            ("play", "", song.Unavailable ? null : play ?? (() => App.Player.Play([song]))),
-            ("play next", "", song.Unavailable ? null : () => App.Player.PlayNext([song])),
-            ("add to now playing", "", song.Unavailable ? null : () => App.Player.AddToQueue([song])),
+            ("play", "", !playable ? null : play ?? (() => App.Player.Play([song]))),
+            ("play next", "", !playable ? null : () => App.Player.PlayNext([song])),
+            ("add to now playing", "", !playable ? null : () => App.Player.AddToQueue([song])),
             ("-", "", null));
         if (song.TidalId is { } id && !song.Unavailable)
         {
             var local = Player.LocalFile(song) is not null;
             if (!local && song.ToDownload() is { } request)
-                menu.Items.Add(MenuItem("download", "", () => App.Downloads.Enqueue([request], prioritizeFirst: true)));
+                menu.Items.Add(MenuItem("download", "", () => _ = App.DownloadAsync([request], prioritizeFirst: true)));
             var favorite = App.Favorites.Contains(FavoriteKind.Tracks, id);
             menu.Items.Add(MenuItem(favorite ? "remove from favourites" : "add to favourites", favorite ? "" : "",
                 () => _ = Shell.Run(async () =>
@@ -176,8 +232,11 @@ internal sealed class SongList : ListView
         if (song.ArtistId is { } artistId)
             menu.Items.Add(MenuItem("go to artist", "", () => Shell.Open(new Views.ArtistView(artistId))));
         if (Player.LocalFile(song) is { } path)
+        {
             menu.Items.Add(MenuItem("show in folder", "", () =>
                 System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"")));
+            menu.Items.Add(MenuItem("delete from library", "", () => _ = LibraryActions.DeleteSongAsync(song)));
+        }
         return menu;
     }
 

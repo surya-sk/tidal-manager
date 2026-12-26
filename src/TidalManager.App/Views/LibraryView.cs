@@ -66,7 +66,7 @@ internal sealed class LibraryView : View
     private Panorama Start(string? background)
     {
         Children.Clear();
-        _panorama = new Panorama(Title, background);
+        _panorama = new Panorama(Title);
         Children.Add(_panorama);
         return _panorama;
     }
@@ -226,9 +226,10 @@ internal sealed class LibraryView : View
         var column = new Grid { RowSpacing = 10 };
         column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         column.RowDefinitions.Add(new RowDefinition());
-        column.Children.Add(Metro.Row(8, Metro.Action("play", () => App.Player.Play(songs, 0, source), true, ""),
-            Metro.Action("shuffle", () => App.Player.Play(songs, -1, source, true), false, "")));
         var list = new SongList(songs, source, numbers: false) { Footer = new Microsoft.UI.Xaml.Shapes.Rectangle { Height = 40 } };
+        column.Children.Add(Metro.Row(8, Metro.Action("play", () => App.Player.Play(Player.Downloaded(songs), 0, source), true, ""),
+            Metro.Action("shuffle", () => App.Player.Play(Player.Downloaded(songs), -1, source, true), false, ""),
+            Metro.Action("select", list.BeginSelection, false, "")));
         Grid.SetRow(list, 1);
         column.Children.Add(list);
         return column;
@@ -257,7 +258,8 @@ internal sealed class LibraryView : View
             ("shuffle", "", () => App.Player.Play(album.Tracks.Select(Song.From).ToArray(), -1, album.Title, true)),
             ("play next", "", () => App.Player.PlayNext(album.Tracks.Select(Song.From).ToArray())),
             ("add to now playing", "", () => App.Player.AddToQueue(album.Tracks.Select(Song.From).ToArray())),
-            ("show in folder", "", () => System.Diagnostics.Process.Start("explorer.exe", $"\"{album.Folder}\""))).ShowAt(target));
+            ("show in folder", "", () => System.Diagnostics.Process.Start("explorer.exe", $"\"{album.Folder}\"")),
+            ("delete from library", "", () => _ = LibraryActions.DeleteAlbumAsync(album))).ShowAt(target));
         return tile;
     }
 

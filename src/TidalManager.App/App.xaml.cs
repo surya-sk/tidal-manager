@@ -122,6 +122,17 @@ public partial class App : Application
 
     private static Task<bool>? _tiddlSignIn;
 
+    // An explicit download (a song, album or playlist): gets tiddl's access first if needed, then queues
+    // whatever isn't in the library yet.
+    internal static async Task DownloadAsync(IEnumerable<DownloadRequest> requests, bool prioritizeFirst = false)
+    {
+        var missing = requests.Where(request => Index.FindById(request.TrackId) is null).ToArray();
+        if (missing.Length == 0) { CurrentWindow.Toast("Already downloaded."); return; }
+        if (!await EnsureTiddlAsync()) return;
+        Downloads.Enqueue(missing, prioritizeFirst);
+        CurrentWindow.Toast(missing.Length == 1 ? $"Downloading {missing[0].Title}" : $"Downloading {missing.Length} songs");
+    }
+
     internal static bool TiddlReady => ExternalCliDownloadService.IsSignedIn(TiddlFolder);
 
     // tiddl, which does the downloading, needs its own one-time approval on TIDAL (it can't reuse the app's

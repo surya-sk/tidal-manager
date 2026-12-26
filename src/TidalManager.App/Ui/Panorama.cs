@@ -172,8 +172,10 @@ internal sealed class Panorama : Grid
         }
         else if (_title is not null)
         {
-            _title.FontSize = Math.Clamp(ActualHeight * 0.17, 72, 150);
-            _title.Margin = new Thickness(Metro.Gutter - 6, Math.Max(80, _top - _title.FontSize * 0.98), 0, 0);
+            // The sections start below the title's descenders.
+            _title.FontSize = Math.Clamp(ActualHeight * 0.13, 64, 132);
+            _title.Margin = new Thickness(Metro.Gutter - 6, 70, 0, 0);
+            _top = 70 + _title.FontSize * 1.22;
         }
         _scroller.Padding = new Thickness(0, _top, 0, 0);
         if (_background is FrameworkElement art)

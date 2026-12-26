@@ -53,12 +53,12 @@ internal sealed class HomeView : View
 
         var history = recent.Where(song => song.Key != current?.Key).Take(Shelf).ToArray();
         if (history.Length > 0)
-            AddSection("recent", Covers(history.Select(song => LibraryView.SongTile(song, history, "recent")).ToArray()));
+            AddSection("recent", new SongShelf(history, "recent"));
 
         if (forYou is { Count: > 0 } songs)
         {
             var shown = songs.Take(Shelf).ToArray();
-            AddSection("for you", Covers(shown.Select(song => LibraryView.SongTile(song, songs, "for you")).ToArray()),
+            AddSection("for you", new SongShelf(shown, "for you"),
                 () => Shell.Open(new LibraryView(LibraryKind.Songs)));
         }
         if (albums is not null && await Quietly(albums) is { Count: > 0 } favoriteAlbums)
@@ -70,8 +70,8 @@ internal sealed class HomeView : View
             AddSection("playlists", Covers(favoritePlaylists.Take(Shelf).Select(LibraryView.PlaylistTile).ToArray()),
                 () => Shell.Open(new LibraryView(LibraryKind.Playlists)));
         if (artists is not null && await Quietly(artists) is { Count: > 0 } favoriteArtists)
-            AddSection("artists", Covers(favoriteArtists.Take(Shelf).Select(artist => Metro.Tile((artist.LargePicture ?? artist.Picture)?.ToString(),
-                artist.Name.ToLowerInvariant(), "artist", () => Shell.Open(new ArtistView(artist.Id)), "")).ToArray()),
+            AddSection("artists", Covers(favoriteArtists.Take(Shelf).Select(artist => Metro.RoundTile((artist.LargePicture ?? artist.Picture)?.ToString(),
+                artist.Name.ToLowerInvariant(), () => Shell.Open(new ArtistView(artist.Id)))).ToArray()),
                 () => Shell.Open(new LibraryView(LibraryKind.Artists)));
         if (library.Count > 0)
         {
@@ -102,6 +102,71 @@ internal sealed class HomeView : View
         var grid = new TileGrid(3, maxSize: 405);
         foreach (var tile in tiles) grid.Add(tile);
         return grid;
+    }
+
+    // Songs as a list: a small cover beside the title and artist, in as many columns as the height needs.
+    // Songs that aren't downloaded are dimmed; clicking one offers to download it rather than playing.
+    private sealed class SongShelf : Grid, IFitsHeight
+    {
+        private const double Cover = 56, Gap = 12, ColumnWidth = 380;
+        private readonly List<Button> _rows = [];
+
+        public SongShelf(IReadOnlyList<Song> songs, string source)
+        {
+            ColumnSpacing = 28;
+            RowSpacing = Gap;
+            foreach (var song in songs)
+            {
+                var cover = Metro.Cover(Artwork.For(song), "", 120);
+                cover.Width = cover.Height = Cover;
+                var title = Metro.Text(song.DisplayTitle, 19);
+                title.TextTrimming = TextTrimming.CharacterEllipsis;
+                var artist = Metro.Text(song.Artist, 14, Tone.Quiet);
+                artist.TextTrimming = TextTrimming.CharacterEllipsis;
+                var text = Metro.Column(1, title, artist);
+                text.VerticalAlignment = VerticalAlignment.Center;
+                var line = new Grid { ColumnSpacing = 14 };
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                line.ColumnDefinitions.Add(new ColumnDefinition());
+                line.Children.Add(cover);
+                SetColumn(text, 1);
+                line.Children.Add(text);
+                var downloaded = Player.IsDownloaded(song);
+                var button = new Button
+                {
+                    Content = line, Style = Metro.Resource("FlatButton"), Width = ColumnWidth,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch, Opacity = downloaded ? 1 : 0.45
+                };
+                var menu = SongList.SongMenu(song, () => App.Player.Play(songs, songs.ToList().IndexOf(song), source));
+                button.ContextFlyout = menu;
+                button.Click += (_, _) =>
+                {
+                    if (Player.IsDownloaded(song)) App.Player.Play(songs, songs.ToList().IndexOf(song), source);
+                    else menu.ShowAt(button);
+                };
+                button.PointerEntered += (_, _) => title.Style = Metro.Resource("AccentText");
+                button.PointerExited += (_, _) => title.Style = Metro.Resource("MainText");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,
+                    $"{song.DisplayTitle}, {song.Artist}" + (downloaded ? "" : ", not downloaded"));
+                _rows.Add(button);
+                Children.Add(button);
+            }
+        }
+
+        public void Fit(double height)
+        {
+            var perColumn = Math.Max(1, (int)((height + Gap) / (Cover + Gap)));
+            var columns = (_rows.Count + perColumn - 1) / perColumn;
+            RowDefinitions.Clear();
+            ColumnDefinitions.Clear();
+            for (var r = 0; r < Math.Min(perColumn, _rows.Count); r++) RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (var c = 0; c < columns; c++) ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            for (var i = 0; i < _rows.Count; i++)
+            {
+                SetRow(_rows[i], i % perColumn);
+                SetColumn(_rows[i], i / perColumn);
+            }
+        }
     }
 
     private void Welcome()

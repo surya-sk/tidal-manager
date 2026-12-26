@@ -9,6 +9,7 @@ namespace TidalManager.App.Views;
 // An album: cover, release details and the track list. Works from TIDAL, or from the library offline.
 internal sealed class AlbumView : DetailView
 {
+    private SongList? _list;
     private readonly string? _id;
     private readonly string? _artwork;
     private readonly LibraryAlbum? _local;
@@ -68,22 +69,25 @@ internal sealed class AlbumView : DetailView
         SetText(album.Title, album.Artist, string.Join("  /  ", meta));
         if (album.Artists.Count > 0) SetSubtitleLink(album.Artist, () => Shell.Open(new ArtistView(album.Artists[0].Id)));
         SetActions(
-            Metro.Action("play", () => App.Player.Play(songs, 0, album.Title), true, ""),
-            Metro.Action("shuffle", () => App.Player.Play(songs, -1, album.Title, shuffle: true), false, ""),
-            Metro.Circle("", "Play next", () => App.Player.PlayNext(songs)),
-            Metro.Circle("", "Add to now playing", () => App.Player.AddToQueue(songs)),
-            FavoriteButton(FavoriteKind.Albums, album.Id, album.Title),
+            Metro.Action("play", () => App.Player.Play(Player.Downloaded(songs), 0, album.Title), true, ""),
+            Metro.Action("shuffle", () => App.Player.Play(Player.Downloaded(songs), -1, album.Title, shuffle: true), false, ""),
             DownloadButton(() => _songs),
-            AddToPlaylistButton(),
-            Metro.Circle("", "Send to player", () =>
-                _ = PlayerSync.SendAsync(new SyncItem(SyncKind.Album, album.Id, album.Title, album.Artist, album.Artwork?.ToString()))));
-        var list = new SongList(songs, album.Title, subtitle: song => song.Artist + (song.Quality is { } q ? "  ·  " + q : ""));
+            FavoriteButton(FavoriteKind.Albums, album.Id, album.Title),
+            MoreButton(
+                ("play next", "", _ => App.Player.PlayNext(songs)),
+                ("add to now playing", "", _ => App.Player.AddToQueue(songs)),
+                ("add to playlist…", "", target => ShowAddToPlaylist(target)),
+                ("send to player", "", t => _ = PlayerSync.SendAsync(new SyncItem(SyncKind.Album, album.Id, album.Title, album.Artist, album.Artwork?.ToString()))),
+                ("select songs", "", t => _list?.BeginSelection()),
+                ("-", "", null),
+                ("delete from library", "", _ => DeleteDownloaded(_songs, album.Title))));
+        var list = _list = new SongList(songs, album.Title, subtitle: song => song.Artist + (song.Quality is { } q ? "  ·  " + q : ""));
         var body = Metro.Column(0);
         if (album.Copyright is { Length: > 0 } copyright || album.ReleaseDate is not null)
         {
             var note = Metro.Text(string.Join("   ", new[] { album.ReleaseDate?.ToString("d MMMM yyyy"), album.Copyright }.Where(x => x is not null)),
                 12, Tone.Faint, wrap: true);
-            note.Margin = new Thickness(50, 18, 0, 0);
+            note.Margin = new Thickness(40, 18, 0, 0);
             body.Children.Add(note);
         }
         body.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Height = 140 });
@@ -104,33 +108,37 @@ internal sealed class AlbumView : DetailView
         meta.Add("in your library");
         SetText(album.Title, album.Artist, string.Join("  /  ", meta));
         SetActions(
-            Metro.Action("play", () => App.Player.Play(songs, 0, album.Title), true, ""),
-            Metro.Action("shuffle", () => App.Player.Play(songs, -1, album.Title, shuffle: true), false, ""),
-            Metro.Circle("", "Play next", () => App.Player.PlayNext(songs)),
-            Metro.Circle("", "Add to now playing", () => App.Player.AddToQueue(songs)),
-            Metro.Circle("", "Show in folder", () => System.Diagnostics.Process.Start("explorer.exe", $"\"{album.Folder}\"")));
-        var list = new SongList(songs, album.Title, subtitle: song => song.Artist);
+            Metro.Action("play", () => App.Player.Play(Player.Downloaded(songs), 0, album.Title), true, ""),
+            Metro.Action("shuffle", () => App.Player.Play(Player.Downloaded(songs), -1, album.Title, shuffle: true), false, ""),
+            MoreButton(
+                ("play next", "", _ => App.Player.PlayNext(songs)),
+                ("add to now playing", "", _ => App.Player.AddToQueue(songs)),
+                ("show in folder", "", _ => System.Diagnostics.Process.Start("explorer.exe", $"\"{album.Folder}\"")),
+                ("select songs", "", t => _list?.BeginSelection()),
+                ("-", "", null),
+                ("delete from library", "", t => _ = DeleteLocalAsync(album))));
+        var list = _list = new SongList(songs, album.Title, subtitle: song => song.Artist);
         list.Footer = new Microsoft.UI.Xaml.Shapes.Rectangle { Height = 140 };
         SetBody(list);
     }
 
-    private Microsoft.UI.Xaml.Controls.Button AddToPlaylistButton()
+    private static async Task DeleteLocalAsync(LibraryAlbum album)
     {
-        var button = Metro.Circle("", "Add to playlist", () => { });
-        button.Click += (_, _) => _ = Shell.Run(async () =>
-        {
-            var menu = new Microsoft.UI.Xaml.Controls.MenuFlyout();
-            var create = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = "new playlist…" };
-            create.Click += (_, _) => _ = Shell.Run(() => Playlists.CreateWithAsync(_songs));
-            menu.Items.Add(create);
-            foreach (var playlist in await Playlists.OwnedAsync())
-            {
-                var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = playlist.Name };
-                item.Click += (_, _) => _ = Shell.Run(() => Playlists.AddAsync(playlist, _songs));
-                menu.Items.Add(item);
-            }
-            menu.ShowAt(button);
-        });
-        return button;
+        if (await LibraryActions.DeleteAlbumAsync(album)) Shell.Back();
     }
+
+    private void ShowAddToPlaylist(FrameworkElement target) => _ = Shell.Run(async () =>
+    {
+        var menu = new Microsoft.UI.Xaml.Controls.MenuFlyout();
+        var create = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = "new playlist…" };
+        create.Click += (_, _) => _ = Shell.Run(() => Playlists.CreateWithAsync(_songs));
+        menu.Items.Add(create);
+        foreach (var playlist in await Playlists.OwnedAsync())
+        {
+            var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = playlist.Name };
+            item.Click += (_, _) => _ = Shell.Run(() => Playlists.AddAsync(playlist, _songs));
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(target);
+    });
 }

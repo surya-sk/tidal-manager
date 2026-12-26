@@ -65,22 +65,28 @@ internal sealed class PlaylistView : DetailView
         if (Offline(songs) is { Length: > 0 } local) meta.Add(local);
         if (offline) meta.Add("offline copy");
         SetText(playlist.Name, playlist.Description ?? "", string.Join("  /  ", meta));
+        var more = new List<(string, string, Action<FrameworkElement>?)>
+        {
+            ("play next", "", _ => App.Player.PlayNext(_songs)),
+            ("add to now playing", "", _ => App.Player.AddToQueue(_songs)),
+            ("send to player", "", t => _ = PlayerSync.SendAsync(new SyncItem(SyncKind.Playlist, playlist.Id, playlist.Name, $"{songs.Count} songs", playlist.Artwork?.ToString())))
+        };
+        if (playlist.IsOwned)
+        {
+            more.Add(("rename", "", t => _ = Run(RenameAsync)));
+            more.Add(("delete playlist", "", t => _ = Run(DeleteAsync)));
+        }
+        more.Add(("select songs", "", t => _list?.BeginSelection()));
+        more.Add(("-", "", null));
+        more.Add(("delete downloads from library", "", _ => DeleteDownloaded(_songs, playlist.Name)));
         var actions = new List<Button>
         {
-            Metro.Action("play", () => App.Player.Play(_songs, 0, playlist.Name), true, ""),
-            Metro.Action("shuffle", () => App.Player.Play(_songs, -1, playlist.Name, shuffle: true), false, ""),
-            Metro.Circle("", "Play next", () => App.Player.PlayNext(_songs)),
-            Metro.Circle("", "Add to now playing", () => App.Player.AddToQueue(_songs)),
-            DownloadButton(() => _songs),
-            Metro.Circle("", "Send to player", () =>
-                _ = PlayerSync.SendAsync(new SyncItem(SyncKind.Playlist, playlist.Id, playlist.Name, $"{songs.Count} songs", playlist.Artwork?.ToString())))
+            Metro.Action("play", () => App.Player.Play(Player.Downloaded(_songs), 0, playlist.Name), true, ""),
+            Metro.Action("shuffle", () => App.Player.Play(Player.Downloaded(_songs), -1, playlist.Name, shuffle: true), false, ""),
+            DownloadButton(() => _songs)
         };
-        if (!playlist.IsOwned) actions.Insert(4, FavoriteButton(FavoriteKind.Playlists, playlist.Id, playlist.Name));
-        else
-        {
-            actions.Add(Metro.Circle("", "Rename", () => _ = Run(RenameAsync)));
-            actions.Add(Metro.Circle("", "Delete playlist", () => _ = Run(DeleteAsync)));
-        }
+        if (!playlist.IsOwned) actions.Add(FavoriteButton(FavoriteKind.Playlists, playlist.Id, playlist.Name));
+        actions.Add(MoreButton(more.ToArray()));
         SetActions(actions.ToArray());
 
         if (songs.Count == 0)

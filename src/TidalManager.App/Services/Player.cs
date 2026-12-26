@@ -98,20 +98,33 @@ public sealed class Player : IDisposable
         set { _media.IsMuted = value; Changed?.Invoke(); }
     }
 
-    // Replaces the queue and starts at `start`. Everything not yet in the library is queued for
-    // download, the chosen song first.
+    // The player only plays what is in the library: songs are downloaded explicitly (a song, album or
+    // playlist), never as a side effect of pressing play.
+    public static bool IsDownloaded(Song song) => LocalFile(song) is not null;
+
+    public static IReadOnlyList<Song> Downloaded(IEnumerable<Song> songs) => songs.Where(IsDownloaded).ToArray();
+
+    // Replaces the queue with the downloaded songs of `songs` and starts at `start`.
     public void Play(IReadOnlyList<Song> songs, int start = 0, string? source = null, bool shuffle = false)
     {
-        var playable = songs.Where(song => !song.Unavailable).ToList();
-        if (playable.Count == 0) return;
-        var first = start >= 0 && start < songs.Count && !songs[start].Unavailable ? playable.IndexOf(songs[start]) : 0;
+        if (start >= 0 && start < songs.Count && !IsDownloaded(songs[start]))
+        {
+            Notice?.Invoke($"{songs[start].DisplayTitle} isn't downloaded. Download it (or its album) first.");
+            return;
+        }
+        var playable = songs.Where(song => !song.Unavailable && IsDownloaded(song)).ToList();
+        if (playable.Count == 0)
+        {
+            Notice?.Invoke("None of these songs are downloaded yet. Download them first.");
+            return;
+        }
+        var first = start >= 0 && start < songs.Count ? playable.IndexOf(songs[start]) : 0;
         _queue.Clear();
         _queue.AddRange(playable);
         _unshuffled = null;
         _index = Math.Max(0, first);
         Source = source;
         if (shuffle) SetShuffle(true, keepCurrent: start >= 0);
-        QueueDownloads();
         QueueChanged?.Invoke();
         StartCurrent(autoPlay: true);
     }
@@ -119,10 +132,10 @@ public sealed class Player : IDisposable
     public void PlayNext(IReadOnlyList<Song> songs)
     {
         if (Current is null) { Play(songs); return; }
-        var insert = songs.Where(song => !song.Unavailable).ToArray();
+        var insert = songs.Where(song => !song.Unavailable && IsDownloaded(song)).ToArray();
+        if (insert.Length == 0) { Notice?.Invoke("Download it first to play it."); return; }
         _queue.InsertRange(_index + 1, insert);
         _unshuffled?.AddRange(insert);
-        Enqueue(insert, prioritize: true);
         QueueChanged?.Invoke();
         Notice?.Invoke(insert.Length == 1 ? $"{insert[0].DisplayTitle} plays next" : $"{insert.Length} songs play next");
         Save();
@@ -131,10 +144,10 @@ public sealed class Player : IDisposable
     public void AddToQueue(IReadOnlyList<Song> songs)
     {
         if (Current is null) { Play(songs); return; }
-        var add = songs.Where(song => !song.Unavailable).ToArray();
+        var add = songs.Where(song => !song.Unavailable && IsDownloaded(song)).ToArray();
+        if (add.Length == 0) { Notice?.Invoke("Download it first to play it."); return; }
         _queue.AddRange(add);
         _unshuffled?.AddRange(add);
-        Enqueue(add, prioritize: false);
         QueueChanged?.Invoke();
         Notice?.Invoke(add.Length == 1 ? $"{add[0].DisplayTitle} added to now playing" : $"{add.Length} songs added to now playing");
         Save();
@@ -264,7 +277,6 @@ public sealed class Player : IDisposable
             _unshuffled = null;
             _index = current is null ? 0 : Math.Max(0, _queue.IndexOf(current));
         }
-        QueueDownloads();
         QueueChanged?.Invoke();
         Changed?.Invoke();
         Save();
@@ -309,44 +321,10 @@ public sealed class Player : IDisposable
         var path = LocalFile(song);
         if (path is null)
         {
-            if (song.ToDownload() is not { } request)
-            {
-                Notice?.Invoke($"{song.DisplayTitle} is no longer in your library.");
-                Skip(generation);
-                return;
-            }
-            State = PlayerState.Waiting;
-            _media.Source = null;
-            Changed?.Invoke();
-            // First time only: wait for tiddl's download access rather than failing every song in turn.
-            if (!App.TiddlReady)
-            {
-                var ready = await App.EnsureTiddlAsync();
-                if (generation != _generation) return;
-                if (!ready)
-                {
-                    State = PlayerState.Paused;
-                    Changed?.Invoke();
-                    return;
-                }
-            }
-            App.Downloads.Enqueue([request], prioritizeFirst: true);
-            App.Downloads.Prioritize(request.TrackId);
-            DownloadJob job;
-            try { job = await App.Downloads.WaitAsync(request.TrackId); }
-            catch (InvalidOperationException) { return; }
-            if (generation != _generation) return;
-            path = job.State == DownloadState.Completed ? job.Path : null;
-            if (path is null || !File.Exists(path))
-            {
-                Notice?.Invoke(job.State == DownloadState.Cancelled
-                    ? $"Download of {song.DisplayTitle} was cancelled."
-                    : $"Couldn't download {song.DisplayTitle}. {job.Error}");
-                State = PlayerState.Paused;
-                Changed?.Invoke();
-                if (job.State == DownloadState.Failed) Skip(generation);
-                return;
-            }
+            // Deleted from the library since it was queued.
+            Notice?.Invoke($"{song.DisplayTitle} is no longer downloaded.");
+            Skip(generation);
+            return;
         }
         try
         {
@@ -357,8 +335,9 @@ public sealed class Player : IDisposable
             display.MusicProperties.Artist = song.Artist;
             display.MusicProperties.AlbumTitle = song.Album;
             display.MusicProperties.TrackNumber = (uint)Math.Max(0, song.TrackNumber);
-            if (Artwork.ThumbnailFor(song, path) is { } thumbnail)
-                display.Thumbnail = RandomAccessStreamReference.CreateFromUri(thumbnail);
+            if (await Artwork.ThumbnailStreamAsync(song, path) is { } thumbnail)
+                display.Thumbnail = RandomAccessStreamReference.CreateFromStream(thumbnail);
+            if (generation != _generation) return;
             item.ApplyDisplayProperties(display);
             _media.Source = item;
             if (autoPlay)
@@ -377,7 +356,6 @@ public sealed class Player : IDisposable
         }
         Changed?.Invoke();
         QueueChanged?.Invoke();
-        PrefetchNext();
         Save();
     }
 
@@ -396,29 +374,6 @@ public sealed class Player : IDisposable
             MediaPlaybackState.Opening or MediaPlaybackState.Buffering => State == PlayerState.Playing ? PlayerState.Playing : State,
             _ => _media.Source is null ? PlayerState.Stopped : PlayerState.Paused
         };
-    }
-
-    // The song after this one is fetched next, so playback continues without a gap for the download.
-    private void PrefetchNext()
-    {
-        var next = _index + 1 < _queue.Count ? _queue[_index + 1] : Repeat == RepeatMode.All && _queue.Count > 0 ? _queue[0] : null;
-        if (next?.ToDownload() is { } request && LocalFile(next) is null)
-        {
-            App.Downloads.Enqueue([request]);
-            App.Downloads.Prioritize(request.TrackId);
-        }
-    }
-
-    private void QueueDownloads()
-    {
-        var upcoming = _queue.Skip(Math.Max(0, _index)).Concat(_queue.Take(Math.Max(0, _index)));
-        Enqueue(upcoming.ToArray(), prioritize: false);
-    }
-
-    private static void Enqueue(IReadOnlyList<Song> songs, bool prioritize)
-    {
-        var requests = songs.Where(song => LocalFile(song) is null).Select(song => song.ToDownload()).OfType<DownloadRequest>().ToArray();
-        if (requests.Length > 0) App.Downloads.Enqueue(requests, prioritize);
     }
 
     // ---- session ----

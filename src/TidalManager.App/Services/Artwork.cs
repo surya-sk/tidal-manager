@@ -33,6 +33,41 @@ internal static class Artwork
         return cover ?? online;
     }
 
+    // The cover for Windows' media controls, as bytes in memory: a cover file beside the song, the picture
+    // embedded in it, or TIDAL's image. (Windows often can't load a file:// or https thumbnail itself.)
+    public static async Task<Windows.Storage.Streams.IRandomAccessStream?> ThumbnailStreamAsync(Song song, string path)
+    {
+        byte[]? bytes = null;
+        try
+        {
+            if (LibraryIndex.CoverIn(Path.GetDirectoryName(path)!) is { } cover) bytes = await File.ReadAllBytesAsync(cover);
+            else
+            {
+                bytes = await Task.Run(() =>
+                {
+                    using var file = TagLib.File.Create(path);
+                    return file.Tag.Pictures.FirstOrDefault()?.Data?.Data;
+                });
+                if (bytes is null && (song.LargeArtwork ?? song.Artwork) is { } online &&
+                    Uri.TryCreate(online, UriKind.Absolute, out var uri) && uri.Scheme == "https")
+                    bytes = await App.Http.GetByteArrayAsync(uri);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or TaskCanceledException or UnauthorizedAccessException
+                                       or TagLib.CorruptFileException or TagLib.UnsupportedFormatException) { }
+        if (bytes is not { Length: > 0 }) return null;
+        var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        using (var writer = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(bytes);
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+            writer.DetachStream();
+        }
+        stream.Seek(0);
+        return stream;
+    }
+
     public static Uri? ThumbnailFor(Song song, string path)
     {
         var cover = LibraryIndex.CoverIn(Path.GetDirectoryName(path)!);

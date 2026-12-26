@@ -9,7 +9,6 @@ namespace TidalManager.App.Ui;
 // sits on the left, and the title, an accent metadata line, actions and the songs sit beside it.
 internal abstract class DetailView : View
 {
-    private readonly Grid _backdrop = new() { IsHitTestVisible = false, Opacity = 0.55 };
     private readonly Grid _layout = new() { Margin = new Thickness(Metro.Gutter, 112, Metro.Gutter, 0), ColumnSpacing = 40 };
     private readonly Grid _cover = new() { VerticalAlignment = VerticalAlignment.Top };
     private readonly StackPanel _header = new() { Spacing = 6 };
@@ -22,9 +21,6 @@ internal abstract class DetailView : View
 
     protected DetailView()
     {
-        Children.Add(_backdrop);
-        Children.Add(new Border { Style = Metro.Resource("ReadingShade"), IsHitTestVisible = false });
-        Children.Add(new Border { Style = Metro.Resource("FloorShade"), IsHitTestVisible = false, Height = 320, VerticalAlignment = VerticalAlignment.Bottom });
         _layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _layout.ColumnDefinitions.Add(new ColumnDefinition());
         _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -62,17 +58,8 @@ internal abstract class DetailView : View
     protected void SetArtwork(string? source, string? large, string glyph = "")
     {
         _cover.Children.Clear();
-        _cover.Children.Add(Metro.Cover(source, glyph, 600));
+        _cover.Children.Add(Metro.Cover(large ?? source, glyph, 600));
         Motion.StartConnected("album-art", _cover);
-        _backdrop.Children.Clear();
-        if (Artwork.Image(large ?? source, 1280) is { } picture)
-        {
-            var image = new Image { Source = picture, Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center, Opacity = 0 };
-            image.ImageOpened += (_, _) => Motion.FadeIn(image, 900);
-            _backdrop.Children.Add(image);
-            Motion.Drift(image, 1.08f, 18, 60);
-        }
         Fit();
     }
 
@@ -98,6 +85,7 @@ internal abstract class DetailView : View
     {
         _actions.Children.Clear();
         foreach (var button in buttons) _actions.Children.Add(button);
+        Fit();
     }
 
     protected void SetBody(UIElement body)
@@ -123,6 +111,10 @@ internal abstract class DetailView : View
         Grid.SetColumn(_body, wide ? 1 : 0);
         Grid.SetColumnSpan(_body, wide ? 1 : 2);
         _title.FontSize = ActualWidth < 800 ? 40 : 62;
+        // Narrow: text buttons keep their icon only, so the whole row stays on screen.
+        foreach (var button in _actions.Children.OfType<Button>())
+            if (button.Content is StackPanel { Children.Count: 2 } content && content.Children[1] is TextBlock label)
+                label.Visibility = ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible;
         _layout.Margin = new Thickness(Metro.Gutter, ActualWidth < 800 ? 96 : 112, Metro.Gutter, 0);
     }
 
@@ -151,13 +143,31 @@ internal abstract class DetailView : View
     }
 
     // Downloads every song that isn't in the library yet.
-    protected static Button DownloadButton(Func<IReadOnlyList<Song>> songs) => Metro.Circle("", "Download all", () =>
+    // "download": everything here that isn't in the library yet. Only downloaded songs play.
+    protected static Button DownloadButton(Func<IReadOnlyList<Song>> songs) => Metro.Action("download", () =>
+        _ = App.DownloadAsync(songs().Select(song => song.ToDownload()).OfType<Queue.DownloadRequest>()), false, "");
+
+    // Removes this collection's downloaded songs from the library (to the Recycle Bin, after asking).
+    protected static void DeleteDownloaded(IReadOnlyList<Song> songs, string name)
     {
-        var missing = songs().Where(song => Player.LocalFile(song) is null).Select(song => song.ToDownload()).OfType<Queue.DownloadRequest>().ToArray();
-        if (missing.Length == 0) { Shell.Toast("Everything here is already in your library."); return; }
-        App.Downloads.Enqueue(missing);
-        Shell.Toast($"Downloading {Metro.Count(missing.Length, "song")} into your library");
-    });
+        var tracks = songs.Select(Player.LocalFile).OfType<string>().Select(App.Index.FindByPath).OfType<TidalManager.Local.LibraryTrack>()
+            .DistinctBy(track => track.Path).ToArray();
+        if (tracks.Length == 0) { Shell.Toast("Nothing here is downloaded."); return; }
+        _ = LibraryActions.DeleteAsync(tracks, name);
+    }
+
+    // The less frequent actions, behind "…", so the main row stays short.
+    protected static Button MoreButton(params (string Label, string Glyph, Action<FrameworkElement>? Action)[] items)
+    {
+        Button? button = null;
+        button = Metro.Circle("", "More", () =>
+        {
+            var menu = Metro.Menu(items.Select(item => (item.Label, item.Glyph,
+                item.Action is { } act ? (Action)(() => act(button!)) : null)).ToArray());
+            menu.ShowAt(button!);
+        });
+        return button;
+    }
 
     // "N of M in your library" for a set of songs.
     protected static string Offline(IReadOnlyList<Song> songs)

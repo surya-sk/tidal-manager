@@ -2,13 +2,13 @@
     x:Class="TidalManager.App.Views.SettingsPane"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+    <Grid Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
           BorderBrush="{StaticResource MetroAccentBrush}" BorderThickness="2,0,0,0">
         <Grid.RowDefinitions>
             <RowDefinition Height="80" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="16,32,24,0" ColumnSpacing="6">
+        <Grid Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Padding="16,32,24,0" ColumnSpacing="6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />

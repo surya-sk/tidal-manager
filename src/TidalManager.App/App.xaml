@@ -129,16 +129,23 @@
             </DataTemplate>
 
             <!-- One song in a list. Rows are virtualised, so long libraries stay fast. -->
+            <!-- Song rows run edge to edge, so titles line up with the page's text above them. -->
+            <Style x:Key="SongRowContainer" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Margin" Value="0"/>
+                <Setter Property="MinHeight" Value="0"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            </Style>
             <DataTemplate x:Key="SongRowTemplate">
-                <Grid Height="52" ColumnSpacing="16" Background="Transparent">
+                <Grid Height="54" ColumnSpacing="14" Background="Transparent">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="34"/>
+                        <ColumnDefinition Width="26"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="22"/>
                         <ColumnDefinition Width="40"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Number}" Style="{StaticResource FaintText}" FontSize="15" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                    <TextBlock Text="{Binding Number}" Style="{StaticResource FaintText}" FontSize="15" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Opacity="{Binding RowOpacity}">
                         <Grid>
                             <TextBlock Text="{Binding Title}" FontSize="17" TextTrimming="CharacterEllipsis" Style="{StaticResource MainText}" Visibility="{Binding NotCurrent}"/>

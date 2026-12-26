@@ -52,7 +52,7 @@ internal sealed class ArtistView : View
         }
 
         Children.Clear();
-        var panorama = new Panorama(artist.Name, (artist.LargePicture ?? artist.Picture)?.ToString());
+        var panorama = new Panorama(artist.Name);
         Children.Add(panorama);
         var index = 0;
         void Add(string heading, FrameworkElement content, double? width = null, string? note = null)
@@ -68,13 +68,12 @@ internal sealed class ArtistView : View
         {
             var list = new SongList(songs, artist.Name, numbers: true, subtitle: song => song.Album);
             var actions = Metro.Row(8,
-                Metro.Action("play", () => App.Player.Play(songs, 0, artist.Name), true, ""),
-                Metro.Action("shuffle", () => App.Player.Play(songs, -1, artist.Name, shuffle: true), false, ""),
+                Metro.Action("play", () => App.Player.Play(Player.Downloaded(songs), 0, artist.Name), true, ""),
+                Metro.Action("shuffle", () => App.Player.Play(Player.Downloaded(songs), -1, artist.Name, shuffle: true), false, ""),
                 ArtistFavorite(artist),
                 Metro.Circle("", "Download popular songs", () =>
                 {
-                    App.Downloads.Enqueue(songs.Where(song => Player.LocalFile(song) is null).Select(song => song.ToDownload()).OfType<Queue.DownloadRequest>());
-                    Shell.Toast("Downloading popular songs into your library");
+                    _ = App.DownloadAsync(songs.Select(song => song.ToDownload()).OfType<Queue.DownloadRequest>());
                 }));
             var column = new Grid { RowSpacing = 12 };
             column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

@@ -146,6 +146,32 @@ internal static class Metro
         return button;
     }
 
+    // An artist: a round picture with the name centred under it, as on the Zune.
+    public static Button RoundTile(string? artwork, string title, Action open)
+    {
+        var circle = new Microsoft.UI.Xaml.Shapes.Ellipse { Style = null, Fill = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] };
+        if (Artwork.Image(artwork, 420) is { } picture)
+            circle.Fill = new ImageBrush { ImageSource = picture, Stretch = Stretch.UniformToFill };
+        var name = Text(title, 17);
+        name.Margin = new Thickness(0, 10, 0, 0);
+        name.HorizontalAlignment = HorizontalAlignment.Center;
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        var stack = new StackPanel();
+        stack.Children.Add(circle);
+        stack.Children.Add(name);
+        var button = new Button
+        {
+            Content = stack, Style = Resource("FlatButton"), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Top, Tag = circle
+        };
+        button.Click += (_, _) => open();
+        Motion.Tilt(button);
+        button.PointerEntered += (_, _) => circle.Opacity = 0.82;
+        button.PointerExited += (_, _) => circle.Opacity = 1;
+        AutomationProperties.SetName(button, title);
+        return button;
+    }
+
     public static Border Line(double height = 1) => new() { Height = height, Style = Resource("TrackBar") };
 
     public static string Time(TimeSpan time) =>

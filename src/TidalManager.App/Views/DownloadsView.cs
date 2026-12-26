@@ -62,6 +62,10 @@ internal sealed class DownloadsView : View
     private readonly TextBlock _status = Metro.Text("", 22, Tone.Main, wrap: true);
     private readonly StackPanel _queueActions = Metro.Row(8);
     private readonly StackPanel _storage = Metro.Column(10);
+    private readonly StackPanel _manage = Metro.Column(4);
+    private bool _byAge;
+    // Albums ticked in "manage", by key, so several can be deleted with one confirmation.
+    private readonly HashSet<string> _picked = [];
     private bool _built;
 
     public override string Section => "downloads";
@@ -77,6 +81,7 @@ internal sealed class DownloadsView : View
         }
         Reload();
         ShowStorage();
+        ShowManage();
     }
 
     public DownloadsView()
@@ -125,7 +130,9 @@ internal sealed class DownloadsView : View
         var first = _panorama.AddSection("queue", queue, 640);
         var second = _panorama.AddSection("storage", Metro.VerticalScroll(_storage, new Thickness(0, 0, 0, 120)), 520);
         Motion.Enter(first, forward ? 260 : -200, 0, 0, 700);
+        var third = _panorama.AddSection("manage", Metro.VerticalScroll(_manage, new Thickness(0, 0, 0, 120)), 620);
         Motion.Enter(second, forward ? 260 : -200, 0, 80, 700);
+        Motion.Enter(third, forward ? 260 : -200, 0, 160, 700);
     }
 
     private void Act(JobRow row)
@@ -172,7 +179,20 @@ internal sealed class DownloadsView : View
         else ShowStatus();
     });
 
-    private void OnIndex() => DispatcherQueue.TryEnqueue(ShowStorage);
+    private bool _indexPending;
+
+    // The index changes once per file during a rescan or delete; redraw once they settle.
+    private void OnIndex()
+    {
+        if (_indexPending) return;
+        _indexPending = true;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _indexPending = false;
+            ShowStorage();
+            ShowManage();
+        });
+    }
 
     private void ShowStatus()
     {
@@ -191,6 +211,107 @@ internal sealed class DownloadsView : View
         if (failed > 0) _queueActions.Children.Add(Metro.Action("retry failed", App.Downloads.RetryFailed, false, ""));
         if (active + queued > 0) _queueActions.Children.Add(Metro.Action("cancel all", App.Downloads.CancelAll, false, ""));
         if (_rows.Any(row => row.Job.IsFinished)) _queueActions.Children.Add(Metro.Action("clear finished", App.Downloads.ClearFinished, false, ""));
+    }
+
+    // Every downloaded album with its size and when you last played it, biggest (or longest unplayed)
+    // first, each with a delete button: the quick way to free space.
+    private void ShowManage()
+    {
+        _manage.Children.Clear();
+        var albums = App.Index.Albums();
+        if (albums.Count == 0)
+        {
+            _manage.Children.Add(Metro.Text("Nothing downloaded yet.", 20, Tone.Quiet));
+            return;
+        }
+        var lastPlayed = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+        foreach (var record in App.History.Records)
+        {
+            var key = record.Song.Album + "" + record.Song.Artist;
+            if (!lastPlayed.TryGetValue(key, out var seen) || record.Played > seen) lastPlayed[key] = record.Played;
+        }
+        DateTimeOffset? Played(TidalManager.Local.LibraryAlbum album) =>
+            album.Tracks.Select(track => lastPlayed.TryGetValue(track.Album + "" + track.Artist, out var at) ? at : (DateTimeOffset?)null)
+                .Max();
+        var sorted = _byAge
+            ? albums.OrderBy(album => Played(album) ?? DateTimeOffset.MinValue).ThenByDescending(album => album.Added).ToArray()
+            : albums.OrderByDescending(album => album.Tracks.Sum(track => track.Size)).ToArray();
+        _picked.IntersectWith(albums.Select(album => album.Key));
+        _manage.Children.Add(Metro.Row(8,
+            Metro.Action("largest", () => { _byAge = false; ShowManage(); }, !_byAge),
+            Metro.Action("not played lately", () => { _byAge = true; ShowManage(); }, _byAge)));
+        var deleteSelected = Metro.Action("", () => _ = DeletePickedAsync(albums), false, "");
+        var selectAll = Metro.Action("", () => { }, false, "");
+        var checks = new List<CheckBox>();
+        void UpdatePicked()
+        {
+            var bytes = albums.Where(album => _picked.Contains(album.Key)).Sum(album => album.Tracks.Sum(track => track.Size));
+            SetLabel(deleteSelected, _picked.Count == 0 ? "delete selected" : $"delete {Metro.Count(_picked.Count, "album")} ({Metro.Size(bytes)})");
+            deleteSelected.IsEnabled = _picked.Count > 0;
+            SetLabel(selectAll, _picked.Count == albums.Count ? "select none" : "select all");
+        }
+        selectAll.Click += (_, _) =>
+        {
+            var all = _picked.Count != albums.Count;
+            foreach (var check in checks) check.IsChecked = all;
+        };
+        var selection = Metro.Row(8, selectAll, deleteSelected);
+        selection.Margin = new Thickness(0, 6, 0, 10);
+        _manage.Children.Add(selection);
+        foreach (var album in sorted.Take(200))
+        {
+            var cover = Metro.Cover(album.Cover, "", 96);
+            cover.Width = cover.Height = 48;
+            var played = Played(album);
+            var detail = $"{album.Artist}  ·  {Metro.Size(album.Tracks.Sum(track => track.Size))}  ·  " +
+                (played is { } at ? $"played {Ago(at)}" : "never played");
+            var text = Metro.Column(0, Metro.Text(album.Title, 17), Metro.Text(detail, 13, Tone.Quiet));
+            text.VerticalAlignment = VerticalAlignment.Center;
+            ((TextBlock)text.Children[0]).TextTrimming = TextTrimming.CharacterEllipsis;
+            var open = new Button { Content = Metro.Row(14, cover, text), Style = Metro.Resource("FlatButton"),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+            open.Click += (_, _) => Shell.Open(new AlbumView(album));
+            var delete = Metro.Circle("", $"Delete {album.Title} from library", () => _ = LibraryActions.DeleteAlbumAsync(album), 36);
+            delete.VerticalAlignment = VerticalAlignment.Center;
+            var check = new CheckBox { IsChecked = _picked.Contains(album.Key), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(check, $"Select {album.Title}");
+            check.Checked += (_, _) => { _picked.Add(album.Key); UpdatePicked(); };
+            check.Unchecked += (_, _) => { _picked.Remove(album.Key); UpdatePicked(); };
+            checks.Add(check);
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(check);
+            Grid.SetColumn(open, 1);
+            row.Children.Add(open);
+            Grid.SetColumn(delete, 2);
+            row.Children.Add(delete);
+            _manage.Children.Add(row);
+        }
+        UpdatePicked();
+    }
+
+    private async Task DeletePickedAsync(IReadOnlyList<TidalManager.Local.LibraryAlbum> albums)
+    {
+        var picked = albums.Where(album => _picked.Contains(album.Key)).ToArray();
+        if (picked.Length == 0) return;
+        var name = picked.Length == 1 ? picked[0].Title : Metro.Count(picked.Length, "album");
+        if (await LibraryActions.DeleteAsync(picked.SelectMany(album => album.Tracks).ToArray(), name)) _picked.Clear();
+    }
+
+    // Changes the text of a Metro.Action button (icon + label).
+    private static void SetLabel(Button button, string text)
+    {
+        if (button.Content is StackPanel { Children.Count: 2 } content && content.Children[1] is TextBlock label) label.Text = text;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
+    }
+
+    private static string Ago(DateTimeOffset at)
+    {
+        var days = (DateTimeOffset.Now - at).TotalDays;
+        return days < 1 ? "today" : days < 2 ? "yesterday" : days < 30 ? $"{(int)days} days ago" :
+            days < 365 ? $"{(int)(days / 30)} months ago" : $"{(int)(days / 365)} years ago";
     }
 
     private void ShowStorage()
