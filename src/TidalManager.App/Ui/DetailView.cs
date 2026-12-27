@@ -5,62 +5,71 @@ using TidalManager.App.Services;
 
 namespace TidalManager.App.Ui;
 
-// Album and playlist pages: the artwork fills the background behind a reading shade, the square cover
-// sits on the left, and the title, an accent metadata line, actions and the songs sit beside it.
+// Album and playlist pages, after Zune: the artwork fills the right of the window and fades away into
+// it, the title is the page's heading, the artist under it is a link (accent, with a chevron), then the
+// details, the actions and the songs, kept to the left so the picture stays in view.
 internal abstract class DetailView : View
 {
-    private readonly Grid _layout = new() { Margin = new Thickness(Metro.Gutter, 112, Metro.Gutter, 0), ColumnSpacing = 40 };
-    private readonly Grid _cover = new() { VerticalAlignment = VerticalAlignment.Top };
-    private readonly StackPanel _header = new() { Spacing = 6 };
+    private readonly Backdrop _backdrop = new(new(0.66f, 0.32f), new(0.64f, 0.66f), top: 0.2f)
+    {
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+    };
+    private readonly Grid _layout = new() { Margin = new Thickness(Metro.Gutter, 112, Metro.Gutter, 0), HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly StackPanel _header = new() { Spacing = 4 };
     private readonly Grid _body = new();
-    private readonly TextBlock _title = Metro.Text("", 62, Tone.Main, -38);
-    private readonly TextBlock _subtitle = Metro.Text("", 24, Tone.Main);
-    private readonly TextBlock _meta = Metro.Text("", 16, Tone.Accent);
+    private readonly TextBlock _title = Metro.Text("", 84, Tone.Main, -40);
+    private readonly TextBlock _subtitle = Metro.Text("", 26, Tone.Main);
+    private readonly TextBlock _meta = Metro.Text("", 13, Tone.Quiet, 90);
     private readonly StackPanel _actions = Metro.Row(8);
+    private string? _artwork;
     private bool _built;
 
     protected DetailView()
     {
-        _layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _layout.ColumnDefinitions.Add(new ColumnDefinition());
         _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _layout.RowDefinitions.Add(new RowDefinition());
-        _layout.Children.Add(_cover);
         _title.TextTrimming = TextTrimming.CharacterEllipsis;
         _title.MaxLines = 2;
         _title.TextWrapping = TextWrapping.WrapWholeWords;
-        _actions.Margin = new Thickness(0, 14, 0, 18);
+        _title.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        _title.Margin = new Thickness(-4, 0, 0, 22);
+        _meta.Margin = new Thickness(0, 10, 0, 0);
+        _actions.Margin = new Thickness(0, 18, 0, 20);
         _header.Children.Add(_title);
         _header.Children.Add(_subtitle);
         _header.Children.Add(_meta);
         _header.Children.Add(_actions);
-        Grid.SetColumn(_header, 1);
         _layout.Children.Add(_header);
-        Grid.SetColumn(_body, 1);
         Grid.SetRow(_body, 1);
         _layout.Children.Add(_body);
+        Children.Add(_backdrop);
         Children.Add(_layout);
         _body.Children.Add(Spinner());
         SizeChanged += (_, _) => Fit();
+        _actions.Loaded += (_, _) => Fit();
     }
 
     protected override void Shown(bool forward)
     {
         if (_built) return;
         _built = true;
-        Motion.Cascade([_title, _subtitle, _meta, _actions, _body], forward ? 240 : -200, 0, 80, 60, duration: 700);
-        Motion.Enter(_cover, forward ? 120 : -120, 0, 0, 700);
+        // The title sweeps in from well off to the side, the rest follows it in a fast cascade.
+        Motion.Enter(_title, forward ? 700 : -500, 0, 0, 1200);
+        Motion.Cascade(_header.Children.Skip(1), forward ? 420 : -320, 0, 120, 70, duration: 1000);
+        Motion.Enter(_body, forward ? 300 : -240, 0, 320, 1000);
+        // The tapped cover flies up and grows into the backdrop.
+        _backdrop.Flown = Motion.StartConnected("album-art", _backdrop, grow: true);
         _ = Run(LoadAsync);
     }
 
     protected abstract Task LoadAsync();
 
-    protected void SetArtwork(string? source, string? large, string glyph = "")
+    protected void SetArtwork(string? source, string? large, string glyph = "")
     {
-        _cover.Children.Clear();
-        _cover.Children.Add(Metro.Cover(large ?? source, glyph, 600));
-        Motion.StartConnected("album-art", _cover);
-        Fit();
+        var best = large ?? source;
+        if (best is null || best == _artwork) return;
+        _artwork = best;
+        _ = _backdrop.LoadAsync(best);
     }
 
     protected void SetText(string title, string subtitle, string meta)
@@ -68,31 +77,108 @@ internal abstract class DetailView : View
         _title.Text = title;
         _subtitle.Text = subtitle;
         _subtitle.Visibility = subtitle.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _meta.Text = meta;
+        _meta.Text = meta.ToUpperInvariant();
+        Fit();
     }
 
+    // The artist (or owner) as a link: accent text with a chevron, underlined under the pointer.
     protected void SetSubtitleLink(string text, Action open)
     {
-        var link = Metro.Link(text, open, 24);
+        var label = Metro.Text(text, 26, Tone.Accent);
+        var chevron = new FontIcon { Glyph = "", FontSize = 16, Margin = new Thickness(0, 6, 0, 0) };
+        chevron.Foreground = label.Foreground;
+        var row = Metro.Row(10, label, chevron);
+        var link = new Button { Content = row, Style = Metro.Resource("FlatButton"), Padding = new Thickness(0, 2, 0, 4), Tag = "subtitle" };
+        link.Click += (_, _) => open();
+        link.PointerEntered += (_, _) => label.TextDecorations = Windows.UI.Text.TextDecorations.Underline;
+        link.PointerExited += (_, _) => label.TextDecorations = Windows.UI.Text.TextDecorations.None;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(link, $"Go to {text}");
+        ToolTipService.SetToolTip(link, $"Go to {text}");
         var index = _header.Children.IndexOf(_subtitle);
         _subtitle.Visibility = Visibility.Collapsed;
-        if (_header.Children[index + 1] is Button old && old.Tag as string == "subtitle") _header.Children.Remove(old);
-        link.Tag = "subtitle";
+        if (_header.Children[index + 1] is Button { Tag: "subtitle" } old) _header.Children.Remove(old);
         _header.Children.Insert(index + 1, link);
+        Motion.Enter(link, 260, 0, 0, 800);
     }
+
+    // The "…" button's items. Those that fit beside the main actions are shown as buttons; the rest stay
+    // in the menu. Deleting always stays in the menu, so it's never one stray click away.
+    private sealed class Overflow((string Label, string Glyph, Action<FrameworkElement>? Action)[] items)
+    {
+        public (string Label, string Glyph, Action<FrameworkElement>? Action)[] Items { get; } = items;
+        public List<(int Index, Button Button)> Inline { get; } = [];
+    }
+
+    private Button? _more;
 
     protected void SetActions(params Button[] buttons)
     {
         _actions.Children.Clear();
-        foreach (var button in buttons) _actions.Children.Add(button);
+        _more = null;
+        foreach (var button in buttons)
+        {
+            if (button.Tag is Overflow overflow)
+            {
+                _more = button;
+                overflow.Inline.Clear();
+                for (var i = 0; i < overflow.Items.Length; i++)
+                {
+                    var (label, glyph, act) = overflow.Items[i];
+                    if (act is null || label == "-" || label.StartsWith("delete", StringComparison.Ordinal)) continue;
+                    Button? inline = null;
+                    // Icon circles, as Windows Phone's app bar, with the name as tooltip.
+                    inline = Metro.Circle(glyph, label, () => act(inline!));
+                    inline.Tag = "secondary";
+                    overflow.Inline.Add((i, inline));
+                    _actions.Children.Add(inline);
+                }
+            }
+            _actions.Children.Add(button);
+        }
         Fit();
+    }
+
+    // Shows as many of the "…" items as buttons as the row has room for, in order.
+    private void FitActions(bool narrow)
+    {
+        static double Width(Button button)
+        {
+            button.Visibility = Visibility.Visible;
+            button.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return button.DesiredSize.Width;
+        }
+        foreach (var button in _actions.Children.OfType<Button>())
+            if (button.Tag as string != "secondary" && button.Content is StackPanel { Children.Count: 2 } content && content.Children[1] is TextBlock label)
+                label.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        if (_more?.Tag is not Overflow overflow) return;
+        var spacing = _actions.Spacing;
+        var available = _layout.Width;
+        var used = _actions.Children.OfType<Button>().Where(button => button != _more && button.Tag as string != "secondary")
+            .Sum(button => Width(button) + spacing);
+        var more = Width(_more) + spacing;
+        var menuOnly = overflow.Items.Length - overflow.Inline.Count - overflow.Items.Count(item => item.Label == "-") > 0;
+        var hidden = 0;
+        for (var i = 0; i < overflow.Inline.Count; i++)
+        {
+            var button = overflow.Inline[i].Button;
+            var width = Width(button) + spacing;
+            var last = i == overflow.Inline.Count - 1;
+            var reserve = menuOnly || !last ? more : 0;
+            if (hidden == 0 && used + width + reserve <= available) used += width;
+            else
+            {
+                button.Visibility = Visibility.Collapsed;
+                hidden++;
+            }
+        }
+        _more.Visibility = menuOnly || hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     protected void SetBody(UIElement body)
     {
         _body.Children.Clear();
         _body.Children.Add(body);
-        Motion.Enter(body, 0, 40, 0, 600);
+        Motion.Enter(body, 0, 60, 0, 800);
     }
 
     protected void ShowError(string message, Func<Task> retry)
@@ -103,19 +189,20 @@ internal abstract class DetailView : View
 
     private void Fit()
     {
-        // Wide windows: cover beside everything. Narrow ones: smaller cover beside the header only.
-        var wide = ActualWidth >= 1000;
-        var size = wide ? Math.Clamp(Math.Min(ActualHeight - 300, ActualWidth * 0.32), 220, 520) : Math.Clamp(ActualWidth * 0.28, 120, 220);
-        _cover.Width = _cover.Height = size;
-        Grid.SetRowSpan(_cover, wide ? 2 : 1);
-        Grid.SetColumn(_body, wide ? 1 : 0);
-        Grid.SetColumnSpan(_body, wide ? 1 : 2);
-        _title.FontSize = ActualWidth < 800 ? 40 : 62;
-        // Narrow: text buttons keep their icon only, so the whole row stays on screen.
-        foreach (var button in _actions.Children.OfType<Button>())
-            if (button.Content is StackPanel { Children.Count: 2 } content && content.Children[1] is TextBlock label)
-                label.Visibility = ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible;
-        _layout.Margin = new Thickness(Metro.Gutter, ActualWidth < 800 ? 96 : 112, Metro.Gutter, 0);
+        if (ActualWidth <= 0) return;
+        // The picture: as tall as the window, on the right. On a narrow window it's behind the text, so fainter.
+        var wide = ActualWidth >= 1100;
+        var size = Math.Min(ActualHeight * 1.05, ActualWidth * (wide ? 0.62 : 0.9));
+        _backdrop.Width = _backdrop.Height = size;
+        _backdrop.Opacity = wide ? 1 : 0.38;
+        // Text and songs keep to the left of the picture's solid part.
+        var room = wide ? ActualWidth - size * 0.78 - Metro.Gutter * 2 : ActualWidth - Metro.Gutter * 2;
+        _layout.Width = Math.Max(320, Math.Min(room, 1000));
+        _title.FontSize = Math.Clamp(ActualWidth * 0.05, 44, 92);
+        _title.LineHeight = _title.FontSize * 1.02;
+        // Narrow: the main buttons keep their icon only; "…" takes whatever else doesn't fit.
+        FitActions(ActualWidth < 900);
+        _layout.Margin = new Thickness(Metro.Gutter, ActualWidth < 800 ? 96 : 108, Metro.Gutter, 0);
     }
 
     // A favourite toggle that shows its state.
@@ -159,13 +246,24 @@ internal abstract class DetailView : View
     // The less frequent actions, behind "…", so the main row stays short.
     protected static Button MoreButton(params (string Label, string Glyph, Action<FrameworkElement>? Action)[] items)
     {
+        var overflow = new Overflow(items);
         Button? button = null;
         button = Metro.Circle("", "More", () =>
         {
-            var menu = Metro.Menu(items.Select(item => (item.Label, item.Glyph,
-                item.Action is { } act ? (Action)(() => act(button!)) : null)).ToArray());
-            menu.ShowAt(button!);
+            // Only what isn't already showing as a button, without doubled or dangling separators.
+            var shown = overflow.Inline.Where(inline => inline.Button.Visibility == Visibility.Visible).Select(inline => inline.Index).ToHashSet();
+            var entries = new List<(string, string, Action?)>();
+            for (var i = 0; i < items.Length; i++)
+            {
+                if (shown.Contains(i)) continue;
+                var (label, glyph, act) = items[i];
+                if (label == "-" && (entries.Count == 0 || entries[^1].Item1 == "-")) continue;
+                entries.Add((label, glyph, act is null ? null : () => act(button!)));
+            }
+            while (entries.Count > 0 && entries[^1].Item1 == "-") entries.RemoveAt(entries.Count - 1);
+            Metro.Menu(entries.ToArray()).ShowAt(button!);
         });
+        button.Tag = overflow;
         return button;
     }
 

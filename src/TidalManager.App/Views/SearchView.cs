@@ -107,7 +107,7 @@ internal sealed class SearchView : View
             {
                 var grid = new TileGrid(2);
                 foreach (var artist in online.Artists)
-                    grid.Add(Metro.Tile(artist.Picture?.ToString(), artist.Name, "artist", () => Shell.Open(new ArtistView(artist.Id)), ""));
+                    grid.Add(Metro.RoundTile((artist.LargePicture ?? artist.Picture)?.ToString(), artist.Name.ToLowerInvariant(), () => Shell.Open(new ArtistView(artist.Id))));
                 Add("artists", grid);
             }
             if (online.Albums.Count > 0)

@@ -85,6 +85,13 @@ internal sealed class SongList : ListView
         ItemTemplate = (DataTemplate)Application.Current.Resources["SongRowTemplate"];
         ItemContainerStyle = (Style)Application.Current.Resources["SongRowContainer"];
         Padding = new Thickness(0);
+        // Rows sweep in one after another from the right when the list appears.
+        ItemContainerTransitions =
+        [
+            new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { IsStaggeringEnabled = true, FromHorizontalOffset = 220, FromVerticalOffset = 0 },
+            new Microsoft.UI.Xaml.Media.Animation.AddDeleteThemeTransition(),
+            new Microsoft.UI.Xaml.Media.Animation.ReorderThemeTransition()
+        ];
         SelectionMode = ListViewSelectionMode.None;
         IsItemClickEnabled = true;
         ItemClick += (_, args) => Play((SongRow)args.ClickedItem);

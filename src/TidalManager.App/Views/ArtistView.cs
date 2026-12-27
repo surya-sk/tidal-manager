@@ -52,14 +52,17 @@ internal sealed class ArtistView : View
         }
 
         Children.Clear();
-        var panorama = new Panorama(artist.Name);
+        var panorama = new Panorama(artist.Name, (artist.LargePicture ?? artist.Picture)?.ToString(), giant: true);
         Children.Add(panorama);
+        // The name sweeps in from far off to the right, ahead of everything else, as on the Zune.
+        if (panorama.Title is { } title) Motion.Enter(title, Shell.Forward ? 1100 : -700, 0, 0, 1400);
         var index = 0;
         void Add(string heading, FrameworkElement content, double? width = null, string? note = null)
         {
             var section = panorama.AddSection(heading, content, width, note: note);
-            Motion.Enter(section, Shell.Forward ? 300 : -220, 0, 120 + Math.Min(index, 4) * 80, 800);
-            if (content is TileGrid grid) Motion.Turnstile(grid.Tiles, Shell.Forward, 200 + Math.Min(index, 4) * 80);
+            var delay = 260 + Math.Min(index, 4) * 130;
+            Motion.Enter(section, Shell.Forward ? 620 : -320, 0, delay, 1100);
+            if (content is TileGrid grid) Motion.Turnstile(grid.Tiles, Shell.Forward, delay + 160, 45);
             index++;
         }
 
@@ -95,7 +98,7 @@ internal sealed class ArtistView : View
             {
                 var grid = new TileGrid(2);
                 foreach (var other in others)
-                    grid.Add(Metro.Tile(other.Picture?.ToString(), other.Name, "artist", () => Shell.Open(new ArtistView(other.Id)), ""));
+                    grid.Add(Metro.RoundTile((other.LargePicture ?? other.Picture)?.ToString(), other.Name.ToLowerInvariant(), () => Shell.Open(new ArtistView(other.Id))));
                 Add("related", grid);
             }
         }

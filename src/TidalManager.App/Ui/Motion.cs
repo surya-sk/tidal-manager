@@ -232,15 +232,19 @@ internal static class Motion
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
     }
 
-    public static void StartConnected(string key, UIElement destination)
+    // True when a prepared animation flew to the destination. "grow" uses the slower curve, for a cover that
+    // becomes a whole-window backdrop.
+    public static bool StartConnected(string key, UIElement destination, bool grow = false)
     {
         try
         {
-            var animation = ConnectedAnimationService.GetForCurrentView().GetAnimation(key);
-            if (animation is null) return;
-            animation.Configuration = new DirectConnectedAnimationConfiguration();
-            animation.TryStart(destination);
+            var service = ConnectedAnimationService.GetForCurrentView();
+            var animation = service.GetAnimation(key);
+            if (animation is null) return false;
+            animation.Configuration = grow ? new BasicConnectedAnimationConfiguration() : new DirectConnectedAnimationConfiguration();
+            service.DefaultDuration = TimeSpan.FromMilliseconds(grow ? 520 : 300);
+            return animation.TryStart(destination);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { return false; }
     }
 }

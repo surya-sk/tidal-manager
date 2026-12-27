@@ -25,23 +25,30 @@ internal sealed class Panorama : Grid
     // A faint title sits behind the content, huge, instead of above it (the hub's watermark).
     private readonly bool _faint;
 
-    public Panorama(string? title = null, string? background = null, double offset = 0, bool faint = false)
+    // Zune's artist title: the name so large it spans the window and runs past its edge.
+    private readonly bool _giant;
+
+    public FrameworkElement? Title => _title;
+
+    private const double BackdropDrift = 160;
+
+    public Panorama(string? title = null, string? background = null, double offset = 0, bool faint = false, bool giant = false)
     {
         _faint = faint;
-        if (background is not null && Services.Artwork.Image(background, 1280) is { } picture)
+        _giant = giant;
+        if (background is not null)
         {
-            var image = new Image { Source = picture, Stretch = Stretch.UniformToFill, Opacity = 0, IsHitTestVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = _backgroundShift };
-            image.ImageOpened += (_, _) => Motion.FadeIn(image, 900);
-            var art = new Grid { IsHitTestVisible = false, Opacity = 0.5 };
-            art.Children.Add(image);
-            Children.Add(art);
-            var shade = new Border { Style = Metro.Resource("ReadingShade"), IsHitTestVisible = false };
-            Children.Add(shade);
-            var floor = new Border { Style = Metro.Resource("FloorShade"), IsHitTestVisible = false, Height = 260,
-                VerticalAlignment = VerticalAlignment.Bottom };
-            Children.Add(floor);
-            _background = image;
+            // The picture sits on the right and fades away to the left and below.
+            var backdrop = new Backdrop(new(0.7f, 0.3f), new(0.68f, 0.68f), top: 0.14f)
+            {
+                HorizontalAlignment = HorizontalAlignment.Right, RenderTransform = _backgroundShift,
+                // It overhangs the right edge by as much as it can drift, so its edge never shows. Dimmed so
+                // the content over it reads first.
+                Margin = new Thickness(0, 0, -BackdropDrift, 0), Opacity = 0.62
+            };
+            _ = backdrop.LoadAsync(background);
+            Children.Add(backdrop);
+            _background = backdrop;
         }
         _line.Padding = new Thickness(Metro.Gutter, 0, 160, 0);
         _scroller = new ScrollViewer
@@ -61,7 +68,6 @@ internal sealed class Panorama : Grid
             _title.VerticalAlignment = VerticalAlignment.Top;
             _title.HorizontalAlignment = HorizontalAlignment.Left;
             if (faint) _title.Opacity = 0.1;
-            var canvas = new Canvas { IsHitTestVisible = false };
             Children.Add(_title);
         }
         Children.Add(_scroller);
@@ -170,6 +176,13 @@ internal sealed class Panorama : Grid
             var headingBaseline = _top + 60 * 0.92;
             _title.Margin = new Thickness(Metro.Gutter - 14, headingBaseline - _title.FontSize * 0.92, 0, 0);
         }
+        else if (_title is not null && _giant)
+        {
+            var length = Math.Max(3, _title.Text.Length);
+            _title.FontSize = Math.Clamp(ActualWidth * 1.08 / (length * 0.47), 110, Math.Max(110, ActualHeight * 0.27));
+            _title.Margin = new Thickness(Metro.Gutter - _title.FontSize * 0.06, 46, 0, 0);
+            _top = 46 + _title.FontSize * 1.24;
+        }
         else if (_title is not null)
         {
             // The sections start below the title's descenders.
@@ -180,7 +193,7 @@ internal sealed class Panorama : Grid
         _scroller.Padding = new Thickness(0, _top, 0, 0);
         if (_background is FrameworkElement art)
         {
-            art.Width = ActualWidth * 1.35;
+            art.Width = Math.Min(ActualWidth * 0.78, ActualHeight * 1.2) + BackdropDrift;
             art.Height = ActualHeight;
         }
         foreach (var layout in _layouts) layout();
@@ -192,7 +205,7 @@ internal sealed class Panorama : Grid
         foreach (var shift in _shifts) shift();
         var offset = _scroller.HorizontalOffset;
         _titleShift.X = -offset * 0.45;
-        _backgroundShift.X = -Math.Min(offset * 0.12, ActualWidth * 0.35);
+        _backgroundShift.X = -Math.Min(offset * 0.08, BackdropDrift);
         _arrows.Visibility = _scroller.ScrollableWidth > 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 

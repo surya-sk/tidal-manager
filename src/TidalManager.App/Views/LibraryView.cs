@@ -133,7 +133,7 @@ internal sealed class LibraryView : View
         {
             var grid = new TileGrid();
             foreach (var artist in group)
-                grid.Add(Metro.Tile(artist.Picture?.ToString(), artist.Name, "artist", () => Shell.Open(new ArtistView(artist.Id)), ""));
+                grid.Add(Metro.RoundTile((artist.LargePicture ?? artist.Picture)?.ToString(), artist.Name.ToLowerInvariant(), () => Shell.Open(new ArtistView(artist.Id))));
             Add(group.Key, grid);
         }
     }
