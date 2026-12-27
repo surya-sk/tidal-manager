@@ -14,6 +14,7 @@ internal sealed class Panorama : Grid
 {
     private readonly StackPanel _line = new() { Orientation = Orientation.Horizontal, Spacing = 64 };
     private readonly ScrollViewer _scroller;
+    private readonly WheelGlide _glide;
     private readonly List<Action> _layouts = [];
     private readonly List<Action> _shifts = [];
     private readonly StackPanel _arrows;
@@ -85,13 +86,11 @@ internal sealed class Panorama : Grid
             Layout();
             if (offset > 0) _scroller.ChangeView(offset, null, null, true);
         };
-        AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, args) =>
-        {
-            var point = args.GetCurrentPoint(this).Properties;
-            if (point.IsHorizontalMouseWheel || IsInsideVerticalList(args.OriginalSource as DependencyObject)) return;
-            _scroller.ChangeView(Math.Clamp(_scroller.HorizontalOffset - point.MouseWheelDelta * 1.7, 0, _scroller.ScrollableWidth), null, null);
-            args.Handled = true;
-        }), true);
+        // Either wheel scrolls the line sideways; a vertical one is left to a list under the pointer.
+        // The transparent background lets the gaps between sections catch the wheel too.
+        _line.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        _glide = WheelGlide.For(_scroller);
+        _glide.Attach(_line, this, 1.7, args => IsInsideVerticalList(args.OriginalSource as DependencyObject));
         KeyDown += (_, args) =>
         {
             if (args.Key is VirtualKey.PageDown or VirtualKey.PageUp)
@@ -161,9 +160,7 @@ internal sealed class Panorama : Grid
         _shifts.Clear();
     }
 
-    public void Page(int direction) =>
-        _scroller.ChangeView(Math.Clamp(_scroller.HorizontalOffset + direction * _scroller.ViewportWidth * 0.8, 0,
-            _scroller.ScrollableWidth), null, null);
+    public void Page(int direction) => _glide.By(direction * _scroller.ViewportWidth * 0.8);
 
     private void Layout()
     {

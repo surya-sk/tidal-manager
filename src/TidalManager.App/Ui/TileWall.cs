@@ -82,13 +82,14 @@ internal sealed class TileWall : GridView
             };
         };
         // The mouse wheel scrolls sideways.
-        AddHandler(PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, args) =>
+        // Hooked on the scroller's content once the template exists, so it runs before the scroller's own wheel.
+        var wheelAttached = false;
+        Loaded += (_, _) =>
         {
-            if (FindScroller(this) is not { } scroller) return;
-            var delta = args.GetCurrentPoint(this).Properties.MouseWheelDelta;
-            scroller.ChangeView(scroller.HorizontalOffset - delta * 1.7, null, null);
-            args.Handled = true;
-        }), true);
+            if (wheelAttached || FindScroller(this) is not { Content: UIElement content } scroller) return;
+            wheelAttached = true;
+            WheelGlide.For(scroller).Attach(content, this, 1.7);
+        };
     }
 
     public ObservableCollection<WallItem> Entries => _items;
